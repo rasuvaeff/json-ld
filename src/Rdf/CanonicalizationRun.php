@@ -233,7 +233,16 @@ final class CanonicalizationRun
                     }
                 }
 
-                if ($chosenPath === '' || strcmp($path, $chosenPath) < 0) {
+                // The path embeds hash() output, and choosing the
+                // lexicographically smallest path (section 4.8) needs an
+                // ordering comparison: no constant-time primitive offers
+                // one (hash_equals() only tests equality), so the time
+                // inherently depends on where the paths first differ. The
+                // native "<" equals strcmp($path, $chosenPath) < 0: a path
+                // always contains the "_:" of an issued label or the "<"
+                // and ">" around a hash, so PHP compares it byte-wise,
+                // never as a numeric string.
+                if ($chosenPath === '' || $path < $chosenPath) {
                     $chosenPath = $path;
                     $chosenIssuer = $copy;
                 }

@@ -385,6 +385,8 @@ final readonly class ContextProcessor
         }
 
         $scope->defined[$term] = false;
+
+        /** @var JsonValue $value */
         $value = $scope->local[$term];
 
         if ($term === '@type') {
