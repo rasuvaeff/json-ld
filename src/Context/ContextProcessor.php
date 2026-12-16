@@ -418,7 +418,7 @@ final readonly class ContextProcessor
         } elseif (is_string($value)) {
             $value = ['@id' => $value];
             $simple = true;
-        } elseif (!$this->isMap($value) && $value !== []) {
+        } elseif ($value !== [] && !$this->isMap($value)) {
             throw new InvalidContextException(ErrorCode::InvalidTermDefinition);
         }
 
