@@ -126,7 +126,10 @@ final class NQuads
         if (preg_match('~\G' . self::LITERAL . '~u', $line, $match, 0, $offset) === 1) {
             $value = $this->unescape($match[1]);
 
-            if (isset($match[3]) && $match[3] !== '') {
+            // The language tag is "[A-Za-z]+" followed by optional
+            // "-[A-Za-z0-9]+" segments, so it is non-empty whenever it is
+            // set, unlike the datatype IRI, which "^^<>" leaves empty.
+            if (isset($match[3])) {
                 $literal = Literal::langString($value, $match[3]);
             } elseif (isset($match[2]) && $match[2] !== '') {
                 $literal = Literal::typed($value, $this->unescape($match[2]));
