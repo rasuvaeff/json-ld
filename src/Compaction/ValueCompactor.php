@@ -73,8 +73,10 @@ final readonly class ValueCompactor
         }
 
         if ($scalar || !is_array($result)) {
-            /** @var JsonValue */
-            return $result;
+            /** @var JsonValue $scalarResult */
+            $scalarResult = $result;
+
+            return $scalarResult;
         }
 
         $compacted = [];

@@ -29,7 +29,6 @@ final class IriCompactor
      */
     public function __construct(private readonly bool $relative = true)
     {
-        /** @var \WeakMap<ActiveContext, InverseContext> */
         $this->inverse = new \WeakMap();
     }
 
@@ -62,7 +61,7 @@ final class IriCompactor
         ) {
             $suffix = substr($iri, strlen($context->vocab));
 
-            if ($context->term($suffix) === null) {
+            if (!$context->term($suffix) instanceof \Rasuvaeff\JsonLd\Context\TermDefinition) {
                 return $suffix;
             }
         }
@@ -72,7 +71,7 @@ final class IriCompactor
         foreach ($context->terms as $term => $definition) {
             $prefixIri = $definition->iri;
 
-            if ($prefixIri === null || $prefixIri === $iri || $prefixIri === '' || !$definition->prefix
+            if (in_array($prefixIri, [null, $iri, ''], strict: true) || !$definition->prefix
                 || !str_starts_with($iri, $prefixIri)
             ) {
                 continue;
@@ -82,7 +81,7 @@ final class IriCompactor
 
             if (($compactIri === null || strlen($candidate) < strlen($compactIri)
                 || (strlen($candidate) === strlen($compactIri) && strcmp($candidate, $compactIri) < 0))
-                && ($context->term($candidate) === null || ($context->term($candidate)?->iri === $iri && $value === null))
+                && (!$context->term($candidate) instanceof \Rasuvaeff\JsonLd\Context\TermDefinition || ($context->term($candidate)?->iri === $iri && $value === null))
             ) {
                 $compactIri = $candidate;
             }

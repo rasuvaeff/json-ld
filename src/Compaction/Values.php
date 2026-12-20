@@ -47,12 +47,17 @@ final class Values
      */
     public static function asList(mixed $value): array
     {
-        if (is_array($value) && array_is_list($value)) {
-            /** @var list<JsonValue> */
-            return $value;
+        if (!is_array($value) || !array_is_list($value)) {
+            $value = [$value];
         }
 
-        /** @var JsonValue $value */
-        return [$value];
+        $list = [];
+
+        /** @var JsonValue $item */
+        foreach ($value as $item) {
+            $list[] = $item;
+        }
+
+        return $list;
     }
 }

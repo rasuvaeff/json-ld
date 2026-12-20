@@ -91,8 +91,10 @@ final class Compactor
     private function compact(ActiveContext $context, ?string $activeProperty, mixed $element): mixed
     {
         if (!is_array($element)) {
-            /** @var JsonValue */
-            return $element;
+            /** @var JsonValue $scalar */
+            $scalar = $element;
+
+            return $scalar;
         }
 
         if (++$this->depth > $this->maxDepth) {
@@ -148,14 +150,14 @@ final class Compactor
         $typeScoped = $context;
 
         if ($context->previous instanceof ActiveContext && !array_key_exists(Keywords::VALUE, $element)
-            && !(count($element) === 1 && array_key_exists(Keywords::ID, $element))
+            && (count($element) !== 1 || !array_key_exists(Keywords::ID, $element))
         ) {
             $context = $context->previous;
         }
 
         $propertyDefinition = $activeProperty !== null ? $typeScoped->term($activeProperty) : null;
 
-        if ($propertyDefinition !== null && $propertyDefinition->hasContext) {
+        if ($propertyDefinition instanceof \Rasuvaeff\JsonLd\Context\TermDefinition && $propertyDefinition->hasContext) {
             $context = $this->processor->process($context, $propertyDefinition->context, $propertyDefinition->baseUrl, overrideProtected: true);
         }
 
@@ -190,7 +192,7 @@ final class Compactor
             foreach ($types as $term) {
                 $definition = $typeScoped->term($term);
 
-                if ($definition !== null && $definition->hasContext) {
+                if ($definition instanceof \Rasuvaeff\JsonLd\Context\TermDefinition && $definition->hasContext) {
                     $context = $this->processor->process($context, $definition->context, $definition->baseUrl, propagate: false);
                 }
             }
@@ -230,7 +232,7 @@ final class Compactor
                     $property = (string) $property;
                     $definition = $context->term($property);
 
-                    if ($definition !== null && $definition->reverse) {
+                    if ($definition instanceof \Rasuvaeff\JsonLd\Context\TermDefinition && $definition->reverse) {
                         $asArray = in_array(Keywords::SET, $definition->container, strict: true) || !$this->compactArrays;
                         self::addValue($result, $property, $value, $asArray);
                         unset($compactedValue[$property]);
@@ -321,8 +323,9 @@ final class Compactor
                 $compactedItem = [$this->alias($context, Keywords::LIST) => $compactedItem];
 
                 if (array_key_exists(Keywords::INDEX, $item)) {
-                    /** @var JsonValue */
-                    $compactedItem[$this->alias($context, Keywords::INDEX)] = $item[Keywords::INDEX];
+                    /** @var JsonValue $index */
+                    $index = $item[Keywords::INDEX];
+                    $compactedItem[$this->alias($context, Keywords::INDEX)] = $index;
                 }
 
                 self::addValue($result, $itemProperty, $compactedItem, $asArray);
@@ -365,8 +368,9 @@ final class Compactor
                 }
 
                 if (array_key_exists(Keywords::INDEX, $item)) {
-                    /** @var JsonValue */
-                    $graph[$this->alias($context, Keywords::INDEX)] = $item[Keywords::INDEX];
+                    /** @var JsonValue $index */
+                    $index = $item[Keywords::INDEX];
+                    $graph[$this->alias($context, Keywords::INDEX)] = $index;
                 }
 
                 self::addValue($result, $itemProperty, $graph, $asArray);
