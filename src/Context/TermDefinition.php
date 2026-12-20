@@ -46,29 +46,21 @@ final readonly class TermDefinition
         public ?string $baseUrl = null,
     ) {}
 
-    public function withProtected(bool $protected): self
-    {
-        return new self(
-            $this->iri,
-            $this->prefix,
-            $protected,
-            $this->reverse,
-            $this->container,
-            $this->index,
-            $this->hasLanguage,
-            $this->language,
-            $this->hasDirection,
-            $this->direction,
-            $this->type,
-            $this->nest,
-            $this->hasContext,
-            $this->context,
-            $this->baseUrl,
-        );
-    }
-
     public function sameAs(self $other): bool
     {
-        return $this->withProtected(protected: false) == $other->withProtected(protected: false);
+        return $this->iri === $other->iri
+            && $this->prefix === $other->prefix
+            && $this->reverse === $other->reverse
+            && $this->container === $other->container
+            && $this->index === $other->index
+            && $this->hasLanguage === $other->hasLanguage
+            && $this->language === $other->language
+            && $this->hasDirection === $other->hasDirection
+            && $this->direction === $other->direction
+            && $this->type === $other->type
+            && $this->nest === $other->nest
+            && $this->hasContext === $other->hasContext
+            && $this->context === $other->context
+            && $this->baseUrl === $other->baseUrl;
     }
 }
