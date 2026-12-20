@@ -47,8 +47,23 @@ final readonly class Compactor
     public static function run(string|array $input, string|array|null $context, ?ProcessingOptions $options = null): array
     {
         $options ??= new ProcessingOptions();
-        $expanded = (new Expander())->expand($input, $options);
 
+        return self::compactExpanded((new Expander())->expand($input, $options), $context, $options);
+    }
+
+    /**
+     * Compacts an already expanded document.
+     *
+     * @param list<mixed> $expanded
+     * @param string|array<mixed>|null $context
+     * @param bool $graph the top level is always a `@graph` array, even for one node (framing without `omitGraph`)
+     *
+     * @return array<string, mixed>
+     *
+     * @throws JsonLdException
+     */
+    public static function compactExpanded(array $expanded, string|array|null $context, ProcessingOptions $options, bool $graph = false): array
+    {
         if (is_string($context)) {
             $trimmed = ltrim($context);
 
@@ -70,8 +85,12 @@ final readonly class Compactor
 
         $compacted = $compactor->compact($active, null, $expanded);
 
+        if ($graph && is_array($compacted) && !array_is_list($compacted)) {
+            $compacted = [$compacted];
+        }
+
         if (is_array($compacted) && array_is_list($compacted)) {
-            $compacted = $compacted === [] ? [] : [$iris->compact($active, Keywords::GRAPH, vocab: true) => $compacted];
+            $compacted = $compacted === [] && !$graph ? [] : [$iris->compact($active, Keywords::GRAPH, vocab: true) => $compacted];
         }
 
         /** @var array<string, mixed> $result */

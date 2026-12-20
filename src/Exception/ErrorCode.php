@@ -9,7 +9,8 @@ namespace Rasuvaeff\JsonLd\Exception;
  *
  * The first group are the error codes of the W3C JSON-LD 1.1 API
  * (section 9.4.2, `JsonLdErrorCode`), plus `recursive context inclusion`,
- * which the W3C test suite still expects. The second group are failures the
+ * which the W3C test suite still expects, and the two codes of JSON-LD 1.1
+ * Framing. The second group are failures the
  * specification does not name: the limits of this processor, N-Quads syntax
  * and RDF canonicalization.
  *
@@ -67,6 +68,11 @@ enum ErrorCode: string
     case ProcessingModeConflict = 'processing mode conflict';
     case ProtectedTermRedefinition = 'protected term redefinition';
     case RecursiveContextInclusion = 'recursive context inclusion';
+
+    // Error codes of the W3C JSON-LD 1.1 Framing specification (section 4.3).
+
+    case InvalidFrame = 'invalid frame';
+    case InvalidEmbedValue = 'invalid @embed value';
 
     // Processor-specific codes, not defined by the W3C JSON-LD 1.1 API.
 

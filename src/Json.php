@@ -26,13 +26,15 @@ final class Json
      *
      * @param int<1, 2147483646> $maxDepth deepest nesting of arrays and objects accepted
      * @param int<1, max>|null $maxBytes longest accepted input, null for no limit
+     * @param bool $markEmptyObjects `{}` decodes to {@see ExpansionRun::EMPTY} marker maps instead of `[]`,
+     *                               so that frames keep empty objects apart from empty arrays
      *
      * @return array<string|int, mixed> decoded document as an associative array or a list
      *
      * @throws InvalidJsonException when the string is not valid JSON or is not an object/array
      * @throws InvalidInputException when the input exceeds one of the limits
      */
-    public static function decode(string $json, int $maxDepth = ProcessingOptions::DEFAULT_MAX_DEPTH, ?int $maxBytes = null): array
+    public static function decode(string $json, int $maxDepth = ProcessingOptions::DEFAULT_MAX_DEPTH, ?int $maxBytes = null, bool $markEmptyObjects = false): array
     {
         if ($maxBytes !== null && strlen($json) > $maxBytes) {
             throw new InvalidInputException(
@@ -43,7 +45,8 @@ final class Json
 
         try {
             // json_decode counts the scalar level too: depth N admits N - 1 levels of arrays
-            $decoded = json_decode(json: $json, associative: true, depth: $maxDepth + 1, flags: JSON_THROW_ON_ERROR);
+            /** @var mixed $decoded */
+            $decoded = json_decode(json: $json, associative: !$markEmptyObjects, depth: $maxDepth + 1, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
             if ($exception->getCode() === JSON_ERROR_DEPTH) {
                 throw new InvalidInputException(ErrorCode::DocumentTooDeep, previous: $exception);
@@ -52,11 +55,30 @@ final class Json
             throw new InvalidJsonException(ErrorCode::LoadingDocumentFailed, $exception->getMessage(), $exception);
         }
 
+        if ($markEmptyObjects) {
+            $decoded = self::markEmptyObjects($decoded);
+        }
+
         if (!is_array($decoded)) {
             throw new InvalidJsonException(ErrorCode::LoadingDocumentFailed, 'JSON document must be an object or an array');
         }
 
         return $decoded;
+    }
+
+    /**
+     * Turns decoded objects into maps; an empty object (also inside a frame
+     * given as PHP arrays) becomes the {@see ExpansionRun::EMPTY} marker.
+     */
+    public static function markEmptyObjects(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $value = get_object_vars($value);
+
+            return $value === [] ? [ExpansionRun::EMPTY => true] : array_map(self::markEmptyObjects(...), $value);
+        }
+
+        return is_array($value) ? array_map(self::markEmptyObjects(...), $value) : $value;
     }
 
     /**

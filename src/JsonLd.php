@@ -11,8 +11,8 @@ use Rasuvaeff\JsonLd\Rdf\NQuads;
 use Rasuvaeff\JsonLd\Rdf\ToRdf;
 
 /**
- * The JSON-LD 1.1 processor facade: expansion, compaction, flattening, the node API
- * and RDF conversion.
+ * The JSON-LD 1.1 processor facade: expansion, compaction, framing, flattening, the
+ * node API and RDF conversion.
  *
  * Every operation performs I/O only through the loader given in
  * {@see ProcessingOptions}; the default loader parses inline JSON and never
@@ -50,6 +50,30 @@ final class JsonLd
     public static function compact(string|array $input, string|array|null $context, ?ProcessingOptions $options = null): array
     {
         return Compactor::run($input, $context, $options);
+    }
+
+    /**
+     * Frames a JSON-LD document (JSON-LD 1.1 Framing `frame()`): the nodes
+     * matching the frame are shaped after it, embedded per its `@embed`,
+     * `@explicit`, `@omitDefault` and `@requireAll` flags, and compacted with
+     * the frame's `@context`.
+     *
+     * An empty object in the frame (wildcard) and an empty array (match none)
+     * differ: in a frame given as PHP arrays write the empty object as
+     * `new \stdClass()`; inline JSON keeps the difference by itself.
+     *
+     * @param string|array<mixed> $input decoded document or inline JSON string
+     * @param string|array<mixed> $frame decoded frame, an inline JSON string or a reference resolved by the loader
+     *
+     * @return array<string, mixed> the framed form, `@context` first when the frame has one
+     */
+    public static function frame(
+        string|array $input,
+        string|array $frame,
+        ?ProcessingOptions $options = null,
+        ?FrameOptions $frameOptions = null,
+    ): array {
+        return Framer::run($input, $frame, $options, $frameOptions);
     }
 
     /**
