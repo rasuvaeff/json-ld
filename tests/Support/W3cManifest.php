@@ -78,7 +78,7 @@ final readonly class W3cManifest
                 'option' => $option,
                 'id' => (string) $case['@id'],
                 'context' => isset($case['context']) ? $this->load((string) $case['context']) : null,
-                'frame' => isset($case['frame']) ? (string) file_get_contents($this->fixturesDir . '/' . (string) $case['frame']) : null,
+                'frame' => isset($case['frame']) ? (string) file_get_contents($this->fixturesDir . '/' . $case['frame']) : null,
             ];
         }
     }

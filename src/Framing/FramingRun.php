@@ -31,7 +31,7 @@ final class FramingRun
     /** @var array<string, array<string, array<string, mixed>>> graph name => subject => node */
     private array $graphs;
 
-    private string $root;
+    private readonly string $root;
 
     /** @var array<string, int> blank node identifier => output node objects carrying it */
     private array $blankNodeUses = [];
@@ -64,7 +64,7 @@ final class FramingRun
      */
     public function run(array $frame): array
     {
-        $framed = $this->frame(array_map(strval(...), array_keys($this->graphs[$this->root] ?? [])), $frame, $this->root, false, true, new EmbedSet(), []);
+        $framed = $this->frame(array_map(strval(...), array_keys($this->graphs[$this->root] ?? [])), $frame, $this->root, embedded: false, topLevel: true, embeds: new EmbedSet(), stack: []);
 
         if (!$this->options->pruneBlankNodeIdentifiers) {
             return $framed;
@@ -121,7 +121,7 @@ final class FramingRun
             }
 
             if (array_key_exists(Keywords::INCLUDED, $frame)) {
-                $included = $this->frame($ids, $frame[Keywords::INCLUDED], $graph, false, false, $unique, $inner);
+                $included = $this->frame($ids, $frame[Keywords::INCLUDED], $graph, embedded: false, topLevel: false, embeds: $unique, stack: $inner);
 
                 if ($included !== []) {
                     $output[Keywords::INCLUDED] = $included;
@@ -165,10 +165,10 @@ final class FramingRun
             array_map(strval(...), array_keys($this->graphs[$id] ?? [])),
             [is_array($subframe) ? $subframe : [ExpansionRun::EMPTY => true]],
             $id,
-            false,
-            false,
-            $embeds,
-            $stack,
+            embedded: false,
+            topLevel: false,
+            embeds: $embeds,
+            stack: $stack,
         );
 
         if ($members !== []) {
@@ -235,7 +235,7 @@ final class FramingRun
                 if (array_key_exists(Keywords::LIST, $value)) {
                     $items[] = [Keywords::LIST => $this->frameList($value[Keywords::LIST], $subframe, $implicit, $graph, $embeds, $stack)];
                 } elseif (($reference = self::referenceId($value)) !== null) {
-                    array_push($items, ...$this->frame([$reference], $subframe, $graph, true, false, $embeds, $stack));
+                    array_push($items, ...$this->frame([$reference], $subframe, $graph, embedded: true, topLevel: false, embeds: $embeds, stack: $stack));
                 } elseif (FrameMatcher::valueMatches(self::first($subframe), $value)) {
                     $items[] = $value;
                 }
@@ -267,7 +267,7 @@ final class FramingRun
             $reference = is_array($item) ? self::referenceId($item) : null;
 
             if ($reference !== null) {
-                array_push($items, ...$this->frame([$reference], $listFrame, $graph, true, false, $embeds, $stack));
+                array_push($items, ...$this->frame([$reference], $listFrame, $graph, embedded: true, topLevel: false, embeds: $embeds, stack: $stack));
             } else {
                 $items[] = $item;
             }
@@ -341,7 +341,7 @@ final class FramingRun
                 }
 
                 $reverse[$property] ??= [];
-                array_push($reverse[$property], ...$this->frame([strval($subjectId)], $subframe, $graph, true, $topLevel, $embeds, $stack));
+                array_push($reverse[$property], ...$this->frame([strval($subjectId)], $subframe, $graph, embedded: true, topLevel: $topLevel, embeds: $embeds, stack: $stack));
             }
         }
 
@@ -357,11 +357,20 @@ final class FramingRun
      */
     private static function validate(mixed $frame): array
     {
-        if (!is_array($frame) || !array_is_list($frame) || count($frame) !== 1 || !is_array($frame[0]) || (array_is_list($frame[0]) && $frame[0] !== [])) {
+        if (!is_array($frame) || !array_is_list($frame) || count($frame) !== 1) {
             throw new InvalidInputException(ErrorCode::InvalidFrame, 'a frame must be a single object');
         }
 
+        /** @var JsonValue $map */
         $map = $frame[0];
+
+        if ($map === []) {
+            return [ExpansionRun::EMPTY => true];
+        }
+
+        if (!is_array($map) || array_is_list($map)) {
+            throw new InvalidInputException(ErrorCode::InvalidFrame, 'a frame must be a single object');
+        }
 
         foreach ([Keywords::ID, Keywords::TYPE] as $keyword) {
             /** @var JsonValue $value */
@@ -371,7 +380,7 @@ final class FramingRun
                 }
 
                 if (!is_string($value) || str_starts_with($value, '_:')
-                    || (!\Rasuvaeff\JsonLd\Context\Syntax::isAbsoluteIri($value) && !($keyword === Keywords::TYPE && $value === Keywords::JSON))
+                    || (!\Rasuvaeff\JsonLd\Context\Syntax::isAbsoluteIri($value) && ($keyword !== Keywords::TYPE || $value !== Keywords::JSON))
                 ) {
                     throw new InvalidInputException(ErrorCode::InvalidFrame, sprintf('%s in a frame must be an absolute IRI or a wildcard', $keyword));
                 }
@@ -434,9 +443,10 @@ final class FramingRun
             return $value;
         }
 
-        if (!array_key_exists(Keywords::VALUE, $value) && is_string($value[Keywords::ID] ?? null)
-            && ($this->blankNodeUses[$value[Keywords::ID]] ?? 0) === 1
-        ) {
+        /** @var JsonValue $id */
+        $id = $value[Keywords::ID] ?? null;
+
+        if (!array_key_exists(Keywords::VALUE, $value) && is_string($id) && ($this->blankNodeUses[$id] ?? 0) === 1) {
             unset($value[Keywords::ID]);
         }
 

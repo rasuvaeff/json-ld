@@ -34,22 +34,16 @@ final readonly class Framer
         $frameOptions ??= new FrameOptions();
         $map = NodeMap::of(DocumentExpansion::run($input, $options));
 
-        [$frameDocument] = DocumentExpansion::load($frame, $options, frame: true);
-
-        if (!is_array($frameDocument) || (array_is_list($frameDocument) && $frameDocument !== [])) {
-            throw new InvalidInputException(ErrorCode::InvalidFrame);
-        }
-
-        if ($frameDocument === []) {
-            $frameDocument = [ExpansionRun::EMPTY => true];
-        }
+        $frameDocument = self::frameDocument($frame, $options);
 
         /** @var string|array<mixed>|null $context */
         $context = $frameDocument[Keywords::CONTEXT] ?? null;
         $expandedFrame = DocumentExpansion::run($frameDocument, $options, frameExpansion: true);
+        /** @var JsonValue $first */
+        $first = $expandedFrame === [] ? null : $expandedFrame[0];
 
         /** @var array<array-key, mixed> $top */
-        $top = is_array($expandedFrame[0] ?? null) ? $expandedFrame[0] : [];
+        $top = is_array($first) ? $first : [];
         $merged = !array_key_exists(Keywords::GRAPH, $top);
 
         if (array_keys($top) === [Keywords::GRAPH]) {
@@ -62,6 +56,30 @@ final readonly class Framer
 
         /** @var array<string, mixed> */
         return self::replaceNull($compacted);
+    }
+
+    /**
+     * The frame as a map; a whole frame given as `[]` is the wildcard `{}`.
+     *
+     * @param string|array<mixed> $frame
+     *
+     * @return array<array-key, mixed>
+     *
+     * @throws JsonLdException
+     */
+    private static function frameDocument(string|array $frame, ProcessingOptions $options): array
+    {
+        $document = DocumentExpansion::load($frame, $options, frame: true)[0];
+
+        if ($document === []) {
+            return [ExpansionRun::EMPTY => true];
+        }
+
+        if (!is_array($document) || array_is_list($document)) {
+            throw new InvalidInputException(ErrorCode::InvalidFrame, 'a frame must be a single object');
+        }
+
+        return $document;
     }
 
     /**

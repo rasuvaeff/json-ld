@@ -6,6 +6,7 @@
 | `context_features.php` | prefixes, `@vocab`, keyword aliases, `@container` | no |
 | `loaders.php` | the default loader refuses URLs; `MapContextLoader`; error codes; `maxDepth`/`maxBytes` | no |
 | `compact.php` | `JsonLd::compact()` with `@vocab`, `@type: @id`, a language map, relative IRIs, `compactArrays: false`, the expand round-trip | no |
+| `frame.php` | `JsonLd::frame()`: a library with embedded books, `@explicit` with a `@default`, `Embed::Never` + `omitGraph: false`, `invalid @embed value` | no |
 | `flatten_node_api.php` | `flatten()`, the node API, embedded nodes without `@id`, language-tagged values | no |
 | `rdf.php` | `toRdf()`, N-Quads serialization and parsing, `fromRdf()`, dataset equality | no |
 | `canonicalize.php` | RDFC-1.0: canonical N-Quads, hashes, issued labels, the poison-graph limit | no |

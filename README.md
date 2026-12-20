@@ -8,10 +8,10 @@
 [![PHP](https://img.shields.io/packagist/dependency-v/rasuvaeff/json-ld/php)](https://packagist.org/packages/rasuvaeff/json-ld)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE.md)
 
-JSON-LD 1.1 processor for PHP: expansion, compaction, flattening, a node API, RDF conversion,
+JSON-LD 1.1 processor for PHP: expansion, compaction, framing, flattening, a node API, RDF conversion,
 N-Quads and W3C RDF Dataset Canonicalization (RDFC-1.0).
 
-This package **reads** JSON-LD: it turns documents into their expanded/compacted/flattened form,
+This package **reads** JSON-LD: it turns documents into their expanded/compacted/framed/flattened form,
 a graph of nodes or RDF. It is not a schema.org markup emitter — to write
 `<script type="application/ld+json">` for your pages use
 [rasuvaeff/yii3-seo](https://github.com/rasuvaeff/yii3-seo).
@@ -22,12 +22,11 @@ a graph of nodes or RDF. It is not a schema.org markup emitter — to write
 
 | Supported | Not implemented |
 |---|---|
-| Expansion, flattening, the node API (`Graph\Document`) | Framing |
-| Compaction (`JsonLd::compact`, since 1.1) | JSON-LD 1.0 processing mode |
+| Expansion, flattening, the node API (`Graph\Document`) | JSON-LD 1.0 processing mode |
+| Compaction (`JsonLd::compact`, since 1.1) | The `ordered` option: output is always in code-point order |
+| Framing (`JsonLd::frame`, since 1.2) | |
 | `toRdf` / `fromRdf`, N-Quads | |
 | RDF Dataset Canonicalization RDFC-1.0 (`Rdf\Canonicalizer`) | |
-
-Framing is planned for a later release.
 
 ## Requirements
 
@@ -55,6 +54,7 @@ $options = new ProcessingOptions(
 
 $expanded = JsonLd::expand($document, $options);   // list of node/value objects
 $compact  = JsonLd::compact($document, ['@vocab' => 'https://schema.org/'], $options); // shortened by a context
+$framed   = JsonLd::frame($document, ['@context' => ['@vocab' => 'https://schema.org/'], '@type' => 'Article'], $options); // shaped as a tree
 $flat     = JsonLd::flatten($document, $options);  // nodes keyed by @id, blank nodes relabeled _:b0, _:b1, ...
 $graph    = JsonLd::document($document, $options)->defaultGraph();
 $dataset  = JsonLd::toRdf($document, $options);    // Dataset of quads
@@ -70,8 +70,10 @@ is decoded, any other string is a document URL handed to the loader.
 
 | Class | Purpose |
 |---|---|
-| `JsonLd` | Facade: `expand`, `compact`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
+| `JsonLd` | Facade: `expand`, `compact`, `frame`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
 | `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (default 512), `maxBytes` (default no limit), `compactArrays` (default true), `compactToRelative` (default true) |
+| `FrameOptions` | Framing defaults: `embed` (default `Embed::Once`), `explicit`, `requireAll`, `omitDefault` (default false), `omitGraph` (default true), `pruneBlankNodeIdentifiers` (default true) |
+| `Embed` | The `@embed` flag: `Always`, `Once`, `Never` |
 | `RdfDirection` | `rdfDirection` of `toRdf`/`fromRdf`: `I18nDatatype`, `CompoundLiteral` |
 | `Expander`, `Flattener` | The algorithms behind the facade |
 | `Iri` | RFC 3986 parsing and relative reference resolution |
@@ -109,6 +111,40 @@ $compact = JsonLd::compact(
   `compactToRelative: false` keeps document-relative IRIs absolute instead of making them
   relative to the base IRI.
 - `expand(compact(x))` equals `expand(x)` — compaction never changes the data.
+
+### Framing
+
+`JsonLd::frame($input, $frame, $options, $frameOptions)` implements W3C JSON-LD 1.1 Framing
+`frame()`: the input is expanded and turned into a node map, the nodes matching the frame
+are shaped after it — embedded nodes instead of references — and the result is compacted
+with the frame's `@context`.
+
+```php
+$framed = JsonLd::frame($document, [
+    '@context' => ['@vocab' => 'https://schema.org/'],
+    '@type' => 'Library',
+    'holds' => ['@type' => 'Book', '@explicit' => true, 'name' => new \stdClass()],
+]);
+```
+
+- Matching by `@type`, `@id`, properties, the wildcard `{}`, match-none `[]`, value patterns
+  (`@value`, `@type`, `@language`), node and list patterns, `@default` (also a default
+  `@type`), `@requireAll`; `@graph` in the frame frames named graphs, `@reverse` embeds the
+  nodes that refer to the matched one, `@included` is supported.
+- Flags per node in the frame (`@embed`: `@always`/`@once`/`@never`, `true`/`false`;
+  `@explicit`; `@omitDefault`; `@requireAll`), defaults in `FrameOptions`. Cycles never
+  embed: a node already being embedded becomes a reference.
+- **`{}` and `[]` differ in frames.** Inline JSON keeps them apart by itself. A frame given as
+  PHP arrays writes the wildcard as `new \stdClass()`; a bare `[]` is the empty array
+  (match none) — except for the whole frame, where `[]` means `{}`.
+- Without a top-level `@graph` in the frame, all graphs are merged before matching; with it,
+  only the default graph is framed.
+- `FrameOptions(omitGraph: false)` always returns `@graph`; `pruneBlankNodeIdentifiers`
+  (default true) drops blank node identifiers used once; `@null` defaults become `null`.
+- Subjects are visited in code-point order of their identifiers, so the output is
+  deterministic (the specification's `ordered`; there is no option to turn it off).
+- Errors: `invalid frame` (not one object, a blank node or relative `@id`/`@type`),
+  `invalid @embed value` (anything but the three 1.1 values; `@last`/`@link` of 1.0 included).
 
 ### Node API
 
@@ -226,6 +262,7 @@ Runnable scripts (no network) in [examples/](examples/):
 | [`expand_article.php`](examples/expand_article.php) | expanding a schema.org Article/VideoObject `@graph` |
 | [`context_features.php`](examples/context_features.php) | prefixes, `@vocab`, keyword aliases, `@container` |
 | [`loaders.php`](examples/loaders.php) | the default loader refuses URLs; `MapContextLoader`; error codes; input limits |
+| [`frame.php`](examples/frame.php) | `frame`: embedding, `@explicit`, `@default`, `Embed::Never`, `omitGraph`, an invalid frame |
 | [`flatten_node_api.php`](examples/flatten_node_api.php) | `flatten`, the node API, embedded nodes, language-tagged values |
 | [`rdf.php`](examples/rdf.php) | `toRdf`, N-Quads, `fromRdf` round trip |
 | [`canonicalize.php`](examples/canonicalize.php) | RDFC-1.0: canonical N-Quads, hashes, issued labels, the poison-graph limit |
@@ -241,6 +278,11 @@ The package ships an agent skill: [`resources/skills/rasuvaeff-json-ld/SKILL.md`
 
 ## Conformance
 
+- The W3C JSON-LD Framing test suite is vendored under `tests/fixtures/w3c` (`frame/`, from
+  w3c/json-ld-framing at the commit named in its `LICENSE.md`): framing passes 72 of the 73
+  JSON-LD 1.1 cases; the one skipped case expects language tags lowercased, which this
+  processor does not do (allowed by JSON-LD 1.1). The 19 cases of the 1.0 processing mode are
+  listed in `W3cFrameTest`.
 - The W3C JSON-LD API test suite (expand, compact, flatten, toRdf, fromRdf) is vendored under
   `tests/fixtures/w3c` and run in full, except tests of the 1.0 processing mode and one
   flatten case that needs compaction inside `flatten()`. Compaction passes 234 of 234

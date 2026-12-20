@@ -63,7 +63,7 @@ final class FramingPropertyTest
     public static function wildcardFramingPreservesRdfExamples(): iterable
     {
         foreach (Embed::cases() as $embed) {
-            yield 'cycle through a blank node, ' . $embed->name => [(array) json_decode(self::CYCLE, true), $embed];
+            yield 'cycle through a blank node, ' . $embed->name => [json_decode(self::CYCLE, associative: true), $embed];
         }
     }
 

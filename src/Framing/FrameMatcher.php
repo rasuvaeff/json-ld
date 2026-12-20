@@ -116,9 +116,12 @@ final readonly class FrameMatcher
             return true;
         }
 
+        /** @var JsonValue $language */
+        $language = $value[Keywords::LANGUAGE] ?? null;
+
         return self::accepts($values, $value[Keywords::VALUE] ?? null, required: true)
             && self::accepts($types, $value[Keywords::TYPE] ?? null, required: false)
-            && self::accepts($languages, is_string($value[Keywords::LANGUAGE] ?? null) ? strtolower($value[Keywords::LANGUAGE]) : null, required: false, lowercase: true);
+            && self::accepts($languages, is_string($language) ? strtolower($language) : null, required: false, lowercase: true);
     }
 
     /**
@@ -172,7 +175,9 @@ final readonly class FrameMatcher
             return self::valueMatches($pattern, $item);
         }
 
-        $node = is_string($item[Keywords::ID] ?? null) ? ($this->nodes[$item[Keywords::ID]] ?? null) : null;
+        /** @var JsonValue $id */
+        $id = $item[Keywords::ID] ?? null;
+        $node = is_string($id) ? ($this->nodes[$id] ?? null) : null;
 
         return $node !== null && $this->matches($node, $pattern, $requireAll);
     }
@@ -183,7 +188,7 @@ final readonly class FrameMatcher
     private static function accepts(array $accepted, mixed $actual, bool $required, bool $lowercase = false): bool
     {
         if ($accepted === []) {
-            return !$required ? $actual === null : false;
+            return !$required && $actual === null;
         }
 
         if (self::isWildcard($accepted[0])) {

@@ -45,7 +45,6 @@ final class Json
 
         try {
             // json_decode counts the scalar level too: depth N admits N - 1 levels of arrays
-            /** @var mixed $decoded */
             $decoded = json_decode(json: $json, associative: !$markEmptyObjects, depth: $maxDepth + 1, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
             if ($exception->getCode() === JSON_ERROR_DEPTH) {
@@ -56,6 +55,7 @@ final class Json
         }
 
         if ($markEmptyObjects) {
+            /** @var JsonValue $decoded */
             $decoded = self::markEmptyObjects($decoded);
         }
 
