@@ -8,10 +8,10 @@
 [![PHP](https://img.shields.io/packagist/dependency-v/rasuvaeff/json-ld/php)](https://packagist.org/packages/rasuvaeff/json-ld)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE.md)
 
-Процессор JSON-LD 1.1 для PHP: expand, flatten, Node API, конвертация в RDF, N-Quads
+Процессор JSON-LD 1.1 для PHP: expand, compact, frame, flatten, Node API, конвертация в RDF, N-Quads
 и каноникализация RDF-датасетов W3C RDFC-1.0.
 
-Пакет **читает** JSON-LD: превращает документы в развёрнутую/плоскую форму, граф узлов
+Пакет **читает** JSON-LD: превращает документы в развёрнутую/сокращённую/выстроенную по frame/плоскую форму, граф узлов
 или RDF. Это не генератор schema.org-разметки — чтобы выводить
 `<script type="application/ld+json">` на своих страницах, используйте
 [rasuvaeff/yii3-seo](https://github.com/rasuvaeff/yii3-seo).
@@ -23,12 +23,11 @@
 
 | Поддержано | Не реализовано |
 |---|---|
-| Expand, flatten, Node API (`Graph\Document`) | Framing |
-| Compaction (`JsonLd::compact`, с 1.1) | Режим обработки JSON-LD 1.0 |
+| Expand, flatten, Node API (`Graph\Document`) | Режим обработки JSON-LD 1.0 |
+| Compaction (`JsonLd::compact`, с 1.1) | Опция `ordered`: вывод всегда в порядке кодовых точек |
+| Framing (`JsonLd::frame`, с 1.2) | |
 | `toRdf` / `fromRdf`, N-Quads | |
 | Каноникализация RDFC-1.0 (`Rdf\Canonicalizer`) | |
-
-Framing запланирован на следующий релиз.
 
 ## Требования
 
@@ -56,6 +55,7 @@ $options = new ProcessingOptions(
 
 $expanded = JsonLd::expand($document, $options);   // список node/value-объектов
 $compact  = JsonLd::compact($document, ['@vocab' => 'https://schema.org/'], $options); // сокращение по контексту
+$framed   = JsonLd::frame($document, ['@context' => ['@vocab' => 'https://schema.org/'], '@type' => 'Article'], $options); // дерево по frame
 $flat     = JsonLd::flatten($document, $options);  // узлы по @id, blank-узлы _:b0, _:b1, ...
 $graph    = JsonLd::document($document, $options)->defaultGraph();
 $dataset  = JsonLd::toRdf($document, $options);    // Dataset из квадов
@@ -71,8 +71,10 @@ $hash     = $dataset->canonicalHash();             // SHA-256 каноничес
 
 | Класс | Назначение |
 |---|---|
-| `JsonLd` | Фасад: `expand`, `compact`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
+| `JsonLd` | Фасад: `expand`, `compact`, `frame`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
 | `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (по умолчанию 512), `maxBytes` (по умолчанию без лимита), `compactArrays` (по умолчанию true), `compactToRelative` (по умолчанию true) |
+| `FrameOptions` | Умолчания framing: `embed` (по умолчанию `Embed::Once`), `explicit`, `requireAll`, `omitDefault` (по умолчанию false), `omitGraph` (по умолчанию true), `pruneBlankNodeIdentifiers` (по умолчанию true) |
+| `Embed` | Флаг `@embed`: `Always`, `Once`, `Never` |
 | `RdfDirection` | `rdfDirection` для `toRdf`/`fromRdf`: `I18nDatatype`, `CompoundLiteral` |
 | `Expander`, `Flattener` | Алгоритмы за фасадом |
 | `Iri` | Разбор по RFC 3986 и разрешение относительных ссылок |
@@ -109,6 +111,53 @@ $compact = JsonLd::compact(
 - `ProcessingOptions(compactArrays: false)` оставляет одиночные значения в массивах;
   `compactToRelative: false` не делает document-relative IRI относительными к базовому IRI.
 - `expand(compact(x))` равно `expand(x)` — compaction не меняет данные.
+
+### Framing
+
+`JsonLd::frame($input, $frame, $options, $frameOptions)` реализует `frame()` из W3C JSON-LD 1.1
+Framing: документ раскрывается и превращается в карту узлов, узлы, подходящие под frame,
+выстраиваются по нему — вложенными узлами вместо ссылок, — и результат сокращается
+`@context` из frame.
+
+```php
+$framed = JsonLd::frame($document, [
+    '@context' => ['@vocab' => 'https://schema.org/'],
+    '@type' => 'Library',
+    'holds' => ['@type' => 'Book', '@explicit' => true, 'name' => new \stdClass()],
+]);
+```
+
+- Сопоставление по `@type`, `@id`, свойствам, wildcard `{}`, match-none `[]`, шаблонам значений
+  (`@value`, `@type`, `@language`), шаблонам узлов и списков, `@default` (и `@type` по
+  умолчанию), `@requireAll`; `@graph` во frame выстраивает именованные графы, `@reverse`
+  вкладывает узлы, ссылающиеся на найденный, поддержан `@included`. У свойства один шаблон.
+- Несовпавший `@id` или `@type`, а также match-none свойство, которое у узла есть, исключают
+  узел. Шаблон узла проверяется на узле, на который ведёт ссылка: один
+  `'holds' => ['@type' => 'Book']` находит только узлы, содержащие книгу.
+- Флаги на узел во frame (`@embed`: `@always`/`@once`/`@never`, `true`/`false`; `@explicit`;
+  `@requireAll`) и `@omitDefault` во frame того свойства, к которому он относится; умолчания — в
+  `FrameOptions`. Для ключевых слов framing можно задать алиасы в `@context` frame. Циклы не
+  вкладываются: узел, который уже вкладывается, становится ссылкой.
+- **`{}` и `[]` во frame различаются.** Inline JSON сохраняет разницу сам. Во frame из PHP-массивов
+  wildcard пишется как `new \stdClass()`; голый `[]` — пустой массив (match none), кроме
+  frame целиком и `@graph` верхнего уровня, где `[]` означает `{}`. Результат — PHP-массивы,
+  поэтому пустой объект в нём — `[]`.
+- Лимиты для недоверенного ввода: узлы вкладываются не глубже `ProcessingOptions::$maxDepth`
+  (`document nested too deeply`), в результате не больше `FrameOptions::$maxNodes` узлов и
+  ссылок, по умолчанию 100 000 (`document too large`) — `@always` может повторять общие узлы
+  экспоненциально.
+- Frame, заданный URL, идёт через загрузчик, как любой документ, с той же политикой URL; его
+  относительный `@context` разрешается от URL самого frame.
+- Без `@graph` верхнего уровня во frame все графы сливаются перед сопоставлением; с ним
+  выстраивается только граф по умолчанию.
+- `FrameOptions(omitGraph: false)` всегда возвращает `@graph`; `pruneBlankNodeIdentifiers`
+  (по умолчанию true) убирает идентификаторы blank-узлов, встретившихся один раз; умолчание
+  `@null` становится `null`.
+- Субъекты обходятся в порядке кодовых точек идентификаторов, вывод детерминирован
+  (`ordered` из спецификации; отключить его нельзя).
+- Ошибки: `invalid frame` (не один объект; `@id`/`@type` — blank-узел или остался относительным
+  после разрешения от базового IRI),
+  `invalid @embed value` (всё, кроме трёх значений 1.1, включая `@last`/`@link` из 1.0).
 
 ### Node API
 
@@ -181,6 +230,9 @@ $form->hash();                 // дайджест тем же алгоритм�
 равно коду ошибки, если процессору нечего добавить (отказ загрузчика, синтаксическая
 ошибка JSON).
 
+Список кодов открыт: минорный релиз может добавить case в `ErrorCode`, поэтому в `match` по
+нему нужна ветка `default`.
+
 | Исключение | Коды ошибок |
 |---|---|
 | `InvalidContextException` | коды W3C для контекстов: `invalid term definition`, `invalid remote context`, … |
@@ -227,6 +279,7 @@ failed` для контекста, `loading document failed` для самого
 | [`expand_article.php`](examples/expand_article.php) | expand schema.org Article/VideoObject с `@graph` |
 | [`context_features.php`](examples/context_features.php) | префиксы, `@vocab`, алиасы ключевых слов, `@container` |
 | [`loaders.php`](examples/loaders.php) | загрузчик по умолчанию отвергает URL; `MapContextLoader`; коды ошибок; лимиты входа |
+| [`frame.php`](examples/frame.php) | `frame`: вложение, `@explicit`, `@default`, `Embed::Never`, `omitGraph`, неверный frame |
 | [`flatten_node_api.php`](examples/flatten_node_api.php) | `flatten`, Node API, вложенные узлы, значения с языком |
 | [`rdf.php`](examples/rdf.php) | `toRdf`, N-Quads, обратно через `fromRdf` |
 | [`canonicalize.php`](examples/canonicalize.php) | RDFC-1.0: канонические N-Quads, хеши, выданные метки, лимит poison-графов |
@@ -242,6 +295,11 @@ failed` для контекста, `loading document failed` для самого
 
 ## Соответствие спецификации
 
+- Тестовый набор W3C JSON-LD Framing лежит в `tests/fixtures/w3c` (`frame/`, из
+  w3c/json-ld-framing на коммите, указанном в его `LICENSE.md`): framing проходит 72 из 73
+  случаев JSON-LD 1.1; единственный пропущенный ожидает теги языка в нижнем регистре, чего
+  этот процессор не делает (JSON-LD 1.1 это допускает). 19 случаев режима 1.0 перечислены в
+  `W3cFrameTest`.
 - Тестовый набор W3C JSON-LD API (expand, compact, flatten, toRdf, fromRdf) лежит в
   `tests/fixtures/w3c` и проходит целиком, кроме тестов режима обработки 1.0 и одного
   случая flatten, которому нужна compaction внутри `flatten()`. Compaction проходит 234 из 234

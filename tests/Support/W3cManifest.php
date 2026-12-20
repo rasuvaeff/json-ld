@@ -27,6 +27,7 @@ final readonly class W3cManifest
      *     option: array<string, mixed>,
      *     id: string,
      *     context: mixed,
+     *     frame: mixed,
      * }>
      */
     public function cases(string $suite): iterable
@@ -77,6 +78,7 @@ final readonly class W3cManifest
                 'option' => $option,
                 'id' => (string) $case['@id'],
                 'context' => isset($case['context']) ? $this->load((string) $case['context']) : null,
+                'frame' => isset($case['frame']) ? (string) file_get_contents($this->fixturesDir . '/' . $case['frame']) : null,
             ];
         }
     }

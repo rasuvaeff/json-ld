@@ -4,14 +4,15 @@ Guidance for AI agents working on this package. Read before changing code.
 
 ## What this is
 
-JSON-LD 1.1 processor for PHP: expand, compact, flatten, node API, RDF, N-Quads and
+JSON-LD 1.1 processor for PHP: expand, compact, frame, flatten, node API, RDF, N-Quads and
 RDF Dataset Canonicalization (RDFC-1.0). Namespace: `Rasuvaeff\JsonLd`
 (PSR-4: `src/`). The public API turns compact JSON-LD documents into
 expanded/flattened forms, exposes the node API (built from the node map) and
 converts to RDF datasets serialized as N-Quads, with a canonical form and
 hash. It reads JSON-LD; it is not a schema.org emitter (that is
 `rasuvaeff/yii3-seo`). Compaction since 1.1 (`Compactor` + `Compaction\*`, all
-`@internal` behind `JsonLd::compact`); framing is not implemented.
+`@internal` behind `JsonLd::compact`); framing since 1.2 (`Framer` + `Framing\*`,
+`@internal` behind `JsonLd::frame`; `FrameOptions` and `Embed` are `@api`).
 
 ## Golden rules
 
@@ -59,12 +60,32 @@ make release-check
 
 ## Invariants & gotchas
 
-- W3C suite (`tests/fixtures/w3c`): the `Unit` suite runs expand, compact, flatten, toRdf and
+- W3C suite (`tests/fixtures/w3c`): the `Unit` suite runs expand, compact, frame, flatten, toRdf and
   fromRdf; compact runs 234 of 234 JSON-LD 1.1 cases, `W3cCompactTest::JSON_LD_10` pins the 13
   1.0-mode cases left out (keep both numbers in sync with the manifest); JSON-LD 1.0 cases (`processingMode`/`specVersion` json-ld-1.0) are not run
   (see `W3cManifest`), the remaining skips live in the `SKIPPED` constants of the
   `W3c*Test` classes with their reasons. The harnesses compare
   `errorCode()->value` with `expectErrorCode`.
+- W3C framing suite (`tests/fixtures/w3c/frame-manifest.jsonld` + `frame/`, copied unchanged from
+  w3c/json-ld-framing at the commit named in `tests/fixtures/w3c/LICENSE.md`): 92 cases, 19 of the
+  1.0 processing mode pinned in `W3cFrameTest::JSON_LD_10`, 73 yielded, 72 run, 1 in `SKIPPED`
+  (`#t0045`, lowercased language tags). `onlyJsonLd10CasesAreLeftOut` pins all numbers.
+- **Frames keep `{}` apart from `[]`.** PHP decodes both to `[]`, so frames are decoded with
+  `Json::decode(markEmptyObjects: true)` and `{}` travels as the `ExpansionRun::EMPTY` marker map
+  through frame expansion (`DocumentExpansion::run(frameExpansion: true)`) and matching
+  (`FrameMatcher::isWildcard`). PHP-array frames write `{}` as `new \stdClass()`. A frame loaded
+  through a loader arrives already decoded and has lost the difference.
+- Framing follows the specification text where `jsonld.js` differs: `@id: []` matches nothing, node
+  patterns recurse into the referenced node, a match-none property excludes the node whatever the
+  key order, `@embed: @once` is tracked across `@reverse`. `@null` defaults travel as a random
+  marker (`Framer`), never as the string `@null`, which a document may contain.
+- `FramingRun` is bounded by `maxDepth` (embedding depth) and `FrameOptions::$maxNodes` (a ladder of
+  shared nodes under `@always` is exponential without being deep). Keep both.
+- `ErrorCode` is an open enum: new cases ship in minors. roave reports them as breaks, so
+  `.roave-backward-compatibility-check.xml` ignores exactly `ADDED: Case …ErrorCode::`; do not widen it.
+- Framing visits subjects in code-point order (spec `ordered`); there is no `ordered` option.
+  `W3cExpandTest::canonical` sorts arrays, so ordering is pinned by `FramingDetailsTest`, not by
+  the W3C harness.
 - RDFC-1.0 suite (`tests/fixtures/rdf-canon`, copied unchanged from w3c/rdf-canon at
   the commit named in its `LICENSE.md`): `W3cRdfCanonTest` runs all 86 entries
   (evaluation, map, negative), nothing skipped. Keep it at 86/86.
@@ -98,7 +119,7 @@ make release-check
   behavioral reference only. The source of algorithms is the open specs:
   W3C JSON-LD 1.1 / Processing Algorithms, RFC 3986 (§5 IRI resolution),
   RDF 1.1 N-Quads, W3C RDF Dataset Canonicalization (RDFC-1.0), IANA
-  special-purpose address registries. Only the W3C test suites (JSON-LD API,
+  special-purpose address registries. Only the W3C test suites (JSON-LD API, JSON-LD Framing,
   rdf-canon) are vendored, as test data under their own license.
 - Code: `declare(strict_types=1)`, `final readonly class`, `#[\Override]`,
   explicit types.

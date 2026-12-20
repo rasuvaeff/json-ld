@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.2.0 — 2026-12-20
+
+- **Added:** JSON-LD 1.1 framing, `JsonLd::frame($input, $frame, $options, $frameOptions)`: frame
+  matching by `@type`, `@id`, properties, wildcard `{}`, match-none `[]`, value/node/list
+  patterns, `@default` (incl. a default `@type`), `@requireAll`; the `@embed` (`@always`, `@once`,
+  `@never`), `@explicit` and `@omitDefault` flags; `@graph` in the frame (named graphs, merged
+  graphs without it), `@reverse` and `@included` in frames, cycles kept as references; blank node
+  identifier pruning; the result is compacted with the frame's context. Passes the W3C framing
+  suite: 72 of 73 JSON-LD 1.1 cases (the skipped one expects lowercased language tags; the 19
+  cases of the 1.0 processing mode are not run). Output is always in code-point order; there is
+  no `ordered` option.
+- **Added:** `FrameOptions` (`embed`, `explicit`, `requireAll`, `omitDefault`, `omitGraph`,
+  `pruneBlankNodeIdentifiers`, `maxNodes`: the output size limit, 100 000 nodes) and the `Embed` enum (`Always`, `Once`, `Never`).
+- **Added:** `ErrorCode::InvalidFrame` (`invalid frame`) and `ErrorCode::InvalidEmbedValue`
+  (`invalid @embed value`), the error codes of JSON-LD 1.1 Framing. An exhaustive `match` over
+  `ErrorCode` needs the two new cases. From now on `ErrorCode` is documented as open: minor
+  releases may add cases, keep a `default` arm.
+- No behaviour change for expand, compact, flatten, the node API or RDF conversion.
+
 ## 1.1.0 — 2026-12-20
 
 - **Added:** JSON-LD 1.1 compaction, `JsonLd::compact($input, $context, $options)`: inverse

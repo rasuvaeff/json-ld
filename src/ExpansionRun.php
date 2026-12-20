@@ -27,12 +27,16 @@ final class ExpansionRun
 {
     public const string EMPTY = "\0empty";
 
+    /** Framing keywords kept by frame expansion (JSON-LD 1.1 Framing, section 4.1). */
+    public const array FRAMING_KEYWORDS = ['@default', '@embed', '@explicit', '@omitDefault', '@requireAll'];
+
     private int $depth = 0;
 
     public function __construct(
         private readonly ContextProcessor $processor,
         private readonly ?string $baseUrl,
         private readonly int $maxDepth = ProcessingOptions::DEFAULT_MAX_DEPTH,
+        private readonly bool $frameExpansion = false,
     ) {}
 
     public static function strip(mixed $value): mixed
@@ -135,6 +139,10 @@ final class ExpansionRun
         ?TermDefinition $propertyDefinition,
         bool $fromMap,
     ): mixed {
+        if ($this->frameExpansion && array_key_exists(self::EMPTY, $element)) {
+            return [self::EMPTY => true];
+        }
+
         if ($context->previous instanceof \Rasuvaeff\JsonLd\Context\ActiveContext && !$fromMap) {
             $hasValue = false;
 
@@ -209,6 +217,10 @@ final class ExpansionRun
 
         $result = [];
         $this->expandEntries($context, $activeProperty, $element, $result, $inputType, $typeScoped);
+
+        if ($this->frameExpansion) {
+            return $result === [] ? [self::EMPTY => true] : $result;
+        }
 
         if (array_key_exists(Keywords::VALUE, $result)) {
             foreach (array_keys($result) as $key) {
@@ -296,6 +308,16 @@ final class ExpansionRun
             }
 
             $expandedProperty = $this->processor->expandIri($context, $key, vocab: true);
+
+            if ($this->frameExpansion && in_array($expandedProperty, self::FRAMING_KEYWORDS, strict: true)) {
+                if (array_key_exists($expandedProperty, $result)) {
+                    throw new InvalidInputException(ErrorCode::CollidingKeywords);
+                }
+
+                $result[$expandedProperty] = $expandedProperty === '@default' ? $this->expandDefault($context, $value) : $value;
+
+                continue;
+            }
 
             if ($expandedProperty === null
                 || (!str_contains($expandedProperty, ':') && !Keywords::isKeyword($expandedProperty))
@@ -425,6 +447,12 @@ final class ExpansionRun
     ): void {
         switch ($keyword) {
             case Keywords::ID:
+                if ($this->frameExpansion) {
+                    $result[Keywords::ID] = $this->expandFrameIds($context, $value);
+
+                    return;
+                }
+
                 if (!is_string($value)) {
                     throw new InvalidInputException(ErrorCode::InvalidIdValue);
                 }
@@ -434,6 +462,12 @@ final class ExpansionRun
                 return;
 
             case Keywords::TYPE:
+                if ($this->frameExpansion && $this->isMap($value)) {
+                    $result[Keywords::TYPE] = [$this->expandFrameType($typeScoped, $value)];
+
+                    return;
+                }
+
                 $types = [];
 
                 foreach (self::asList($value) as $type) {
@@ -481,6 +515,12 @@ final class ExpansionRun
                 return;
 
             case Keywords::VALUE:
+                if ($this->frameExpansion) {
+                    $result[Keywords::VALUE] = $this->framePattern($value);
+
+                    return;
+                }
+
                 if ($inputType !== Keywords::JSON && is_array($value)) {
                     throw new InvalidInputException(ErrorCode::InvalidValueObjectValue);
                 }
@@ -490,6 +530,12 @@ final class ExpansionRun
                 return;
 
             case Keywords::LANGUAGE:
+                if ($this->frameExpansion) {
+                    $result[Keywords::LANGUAGE] = $this->framePattern($value);
+
+                    return;
+                }
+
                 if (!is_string($value)) {
                     throw new InvalidInputException(ErrorCode::InvalidLanguageTaggedString);
                 }
@@ -575,6 +621,101 @@ final class ExpansionRun
             default:
                 return;
         }
+    }
+
+    /**
+     * `@default` of a frame: the values an absent property gets; a `@null`
+     * among them stays the bare keyword so that framing can turn it into `null`.
+     *
+     * @param JsonValue $value
+     *
+     * @return list<mixed>
+     */
+    private function expandDefault(ActiveContext $context, mixed $value): array
+    {
+        $plain = new self($this->processor, $this->baseUrl, $this->maxDepth);
+        $defaults = [];
+
+        foreach (self::asList($value) as $default) {
+            if ($default === '@null') {
+                $defaults[] = $default;
+
+                continue;
+            }
+
+            array_push($defaults, ...self::asList(self::strip($plain->expand($context, '@default', self::strip($default)))));
+        }
+
+        return $defaults;
+    }
+
+    /**
+     * `@id` of a frame: one IRI, a list of IRIs, `{}` (any node) or `[]`
+     * (no node), always as a list.
+     *
+     * @param JsonValue $value
+     *
+     * @return list<mixed>
+     */
+    private function expandFrameIds(ActiveContext $context, mixed $value): array
+    {
+        $ids = [];
+
+        foreach (self::asList($value) as $id) {
+            if ($this->isMap($id)) {
+                if (!array_key_exists(self::EMPTY, $id)) {
+                    throw new InvalidInputException(ErrorCode::InvalidFrame, '@id in a frame must be an absolute IRI or a wildcard');
+                }
+
+                $ids[] = [self::EMPTY => true];
+
+                continue;
+            }
+
+            if (!is_string($id)) {
+                throw new InvalidInputException(ErrorCode::InvalidIdValue);
+            }
+
+            $ids[] = $this->processor->expandIri($context, $id, documentRelative: true);
+        }
+
+        return $ids;
+    }
+
+    /**
+     * A map as `@type` of a frame: `{}` (any type) or a default object.
+     *
+     * @param array<string, mixed> $value
+     *
+     * @return array<string, mixed>
+     */
+    private function expandFrameType(ActiveContext $context, array $value): array
+    {
+        if (array_key_exists(self::EMPTY, $value)) {
+            return $value;
+        }
+
+        $key = strval(array_key_first($value));
+        $default = $value[$key] ?? null;
+
+        if (count($value) !== 1 || $this->processor->expandIri($context, $key, vocab: true) !== '@default' || !is_string($default)) {
+            throw new InvalidInputException(ErrorCode::InvalidTypeValue);
+        }
+
+        return ['@default' => $this->processor->expandIri($context, $default, vocab: true, documentRelative: true)];
+    }
+
+    /**
+     * `@value` and `@language` of a value pattern: a list of accepted
+     * values, `{}` meaning any value.
+     *
+     * @param JsonValue $value
+     *
+     * @return list<mixed>
+     */
+    private function framePattern(mixed $value): array
+    {
+        return self::asList($value);
     }
 
     /**

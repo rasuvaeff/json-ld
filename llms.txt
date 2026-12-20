@@ -1,6 +1,6 @@
 # json-ld
 
-JSON-LD 1.1 processor for PHP: expand, flatten, node API, RDF, N-Quads and
+JSON-LD 1.1 processor for PHP: expand, compact, frame, flatten, node API, RDF, N-Quads and
 W3C RDF Dataset Canonicalization (RDFC-1.0). It reads JSON-LD; it does not
 emit schema.org markup (use rasuvaeff/yii3-seo for that).
 
@@ -11,7 +11,9 @@ Runtime deps: `ext-json`, `ext-mbstring`, `psr/http-client ^1.0`,
 
 ## Rules
 
-- PHP 8.3 – 8.6, `declare(strict_types=1)`, documents are PHP arrays (never stdClass).
+- PHP 8.3 – 8.6, `declare(strict_types=1)`, documents are PHP arrays (never stdClass) —
+  except in frames, where `new \stdClass()` is the wildcard `{}` and `[]` is match-none.
+  Inline JSON frames keep `{}`/`[]` apart by themselves.
 - No implicit I/O: remote contexts load only through an injected
   `ContextLoaderInterface`; the default `InlineContextLoader` refuses URLs.
   `MapContextLoader` serves a fixed URL => document map; `PsrContextLoader`
@@ -21,8 +23,15 @@ Runtime deps: `ext-json`, `ext-mbstring`, `psr/http-client ^1.0`,
   (`loading remote context failed` / `loading document failed`), original as `getPrevious()`;
   inside a term's scoped `@context` the W3C algorithm reports `invalid scoped context`
   with that `DocumentLoadingException` as previous.
-- Scope: expansion, compaction, flattening, node API, toRdf/fromRdf, N-Quads, RDFC-1.0.
-  Not implemented: framing, JSON-LD 1.0 processing mode.
+- Scope: expansion, compaction, framing, flattening, node API, toRdf/fromRdf, N-Quads, RDFC-1.0.
+  Not implemented: JSON-LD 1.0 processing mode, the `ordered` option (output is always sorted).
+- Framing: without a top-level `@graph` in the frame all graphs are merged; `@embed` accepts
+  `@always`/`@once`/`@never`/`true`/`false` only (`invalid @embed value` otherwise); a frame
+  that is not one object, or a blank/unresolvable relative `@id`/`@type` in it, or two patterns for
+  one property, is `invalid frame`. A mismatching `@id`/`@type` or a match-none property the node
+  has excludes the node; node patterns are tested against the referenced node. `@omitDefault` goes
+  into the property's frame. Limits: embedding depth `maxDepth`, output size `maxNodes`.
+- `ErrorCode` may gain cases in minor releases: keep a `default` arm in a `match` over it.
 - `expand(compact(x, ctx))` equals `expand(x)`; compaction output starts with `@context`
   unless the context is empty, several top-level nodes go under `@graph`.
 - Compare RDF with `Dataset::equals()` (RDFC-1.0 isomorphism), not text.
@@ -48,6 +57,7 @@ $o = new ProcessingOptions(
 
 JsonLd::expand(array|string $input, ?ProcessingOptions $o = null): list<mixed>;
 JsonLd::compact(array|string $input, array|string|null $context, ?ProcessingOptions $o = null): array<string, mixed>;
+JsonLd::frame(array|string $input, array|string $frame, ?ProcessingOptions $o = null, ?FrameOptions $f = null): array<string, mixed>;
 JsonLd::flatten(array|string $input, ?ProcessingOptions $o = null): list<array>;   // sorted by @id, blank nodes _:b0...
 JsonLd::document(array|string $input, ?ProcessingOptions $o = null): Graph\Document;
 JsonLd::toRdf(array|string $input, ?ProcessingOptions $o = null, bool $produceGeneralizedRdf = false, ?RdfDirection $rdfDirection = null): Rdf\Dataset;
@@ -57,6 +67,23 @@ JsonLd::parseNQuads(string $nquads): Rdf\Dataset;   // InvalidNQuadsException on
 ```
 
 `RdfDirection::I18nDatatype`, `RdfDirection::CompoundLiteral`.
+
+```php
+use Rasuvaeff\JsonLd\Embed;
+use Rasuvaeff\JsonLd\FrameOptions;
+
+$f = new FrameOptions(
+    embed: Embed::Once,             // Embed::Always | Embed::Once | Embed::Never; frame `@embed` overrides
+    explicit: false,                // only properties the frame names
+    requireAll: false,              // every frame property must match
+    omitDefault: false,             // no null/@default for missing frame properties
+    omitGraph: true,                // single result node not wrapped in @graph
+    pruneBlankNodeIdentifiers: true, // drop blank node ids used once
+    maxNodes: 100_000,              // cap on output nodes and references (document too large)
+);
+$framed = JsonLd::frame($doc, ['@context' => ['@vocab' => 'https://schema.org/'], '@type' => 'Library',
+    'holds' => ['@type' => 'Book', 'name' => new \stdClass(), 'author' => ['@default' => 'unknown']]], frameOptions: $f);
+```
 A string input is inline JSON (`{`/`[`) or a URL given to the loader.
 `Expander::expand()` and `Flattener::flatten()` are the same algorithms as instances.
 
@@ -102,7 +129,8 @@ Exceptions (all extend `Exception\JsonLdException`, `errorCode(): Exception\Erro
 `InvalidContextException`, `InvalidInputException`, `ContextRecursionException`,
 `DocumentLoadingException`, `InvalidJsonException` (`loading document failed`),
 `InvalidNQuadsException` (`invalid N-Quads`), `CanonicalizationLimitException`.
-`ErrorCode` holds the W3C JSON-LD 1.1 API codes, `recursive context inclusion`, and four
+`ErrorCode` holds the W3C JSON-LD 1.1 API codes, `recursive context inclusion`, the framing
+codes `invalid frame` and `invalid @embed value`, and four
 processor codes: `document nested too deeply`, `document too large`, `invalid N-Quads`,
 `canonicalization limit exceeded`.
 Constructor: `new DocumentLoadingException(ErrorCode::LoadingDocumentFailed, ?string $message = null, ?Throwable $previous = null)`.
