@@ -11,7 +11,7 @@ use Rasuvaeff\JsonLd\Rdf\NQuads;
 use Rasuvaeff\JsonLd\Rdf\ToRdf;
 
 /**
- * The JSON-LD 1.1 processor facade: expansion, flattening, the node API
+ * The JSON-LD 1.1 processor facade: expansion, compaction, flattening, the node API
  * and RDF conversion.
  *
  * Every operation performs I/O only through the loader given in
@@ -34,6 +34,22 @@ final class JsonLd
     public static function expand(string|array $input, ?ProcessingOptions $options = null): array
     {
         return (new Expander())->expand($input, $options);
+    }
+
+    /**
+     * Compacts a JSON-LD document against a context (JSON-LD 1.1 API
+     * `compact()`): the document is expanded first, then shortened with the
+     * terms, compact IRIs and containers the context defines.
+     *
+     * @param string|array<mixed> $input decoded document or inline JSON string
+     * @param string|array<mixed>|null $context context: decoded JSON, an inline JSON string, a reference
+     *                                          resolved by the loader, or a map with an `@context` entry
+     *
+     * @return array<string, mixed> the compacted form, `@context` first when the context is not empty
+     */
+    public static function compact(string|array $input, string|array|null $context, ?ProcessingOptions $options = null): array
+    {
+        return Compactor::run($input, $context, $options);
     }
 
     /**

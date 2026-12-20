@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace Rasuvaeff\JsonLd\Tests;
 
+use Rasuvaeff\JsonLd\Compaction\InverseContext;
+use Rasuvaeff\JsonLd\Compaction\IriCompactor;
+use Rasuvaeff\JsonLd\Compaction\RelativeIri;
+use Rasuvaeff\JsonLd\Compaction\ValueCompactor;
+use Rasuvaeff\JsonLd\Compaction\Values;
+use Rasuvaeff\JsonLd\Compactor;
 use Rasuvaeff\JsonLd\Context\ActiveContext;
 use Rasuvaeff\JsonLd\Context\ContextProcessor;
 use Rasuvaeff\JsonLd\Context\DefinitionScope;
@@ -47,7 +53,8 @@ use Testo\Test;
 
 /**
  * Algebraic laws of the processor over generated documents: idempotency of
- * expansion and flattening, semantic preservation through flattening, and
+ * expansion, compaction and flattening, round-trip of compaction through
+ * expansion, semantic preservation through flattening, and
  * the JSON/N-Quads round-trips.
  */
 #[Test]
@@ -83,8 +90,71 @@ use Testo\Test;
 #[Covers(JsonCanonicalizer::class)]
 #[Covers(IdentifierIssuer::class)]
 #[Covers(RdfIri::class)]
+#[Covers(Compactor::class)]
+#[Covers(InverseContext::class)]
+#[Covers(IriCompactor::class)]
+#[Covers(ValueCompactor::class)]
+#[Covers(RelativeIri::class)]
+#[Covers(Values::class)]
 final class LawsPropertyTest
 {
+    /**
+     * @param array{document: array, context: array} $case
+     */
+    #[Property(runs: 200)]
+    public function compactionPreservesExpansion(array $case): void
+    {
+        $compacted = JsonLd::compact($case['document'], $case['context']);
+
+        Classify::cover(count($compacted) > 1 || !array_key_exists('@context', $compacted), 'compacted document has content', 50);
+        Classify::when(array_key_exists('@graph', $compacted), 'several top-level nodes');
+
+        Assert::same(
+            W3cExpandTest::canonical(JsonLd::expand($compacted)),
+            W3cExpandTest::canonical(JsonLd::expand($case['document'])),
+        );
+    }
+
+    /** @return array<string, \Rasuvaeff\PropertyTesting\ArbitraryInterface> */
+    public static function compactionPreservesExpansionGenerators(): array
+    {
+        return ['case' => JsonLdDocuments::documentAndContext()];
+    }
+
+    /** @return iterable<string, array{array}> */
+    public static function compactionPreservesExpansionExamples(): iterable
+    {
+        yield 'term coerced to @id' => [[
+            'document' => [['@id' => 'http://example.com/a', 'http://example.com/vocab/p' => [['@id' => 'http://example.com/b']]]],
+            'context' => ['p' => ['@id' => 'http://example.com/vocab/p', '@type' => '@id']],
+        ]];
+        yield 'language default does not swallow plain strings' => [[
+            'document' => [['@id' => 'http://example.com/a', 'http://example.com/vocab/p' => [['@value' => 'x'], ['@value' => 'y', '@language' => 'en']]]],
+            'context' => ['@language' => 'en', '@vocab' => 'http://example.com/vocab/'],
+        ]];
+        yield 'empty context' => [['document' => [['@id' => 'http://example.com/a', 'http://example.com/p' => 1]], 'context' => []]];
+    }
+
+    /**
+     * @param array{document: array, context: array} $case
+     */
+    #[Property(runs: 200)]
+    public function compactionIsIdempotent(array $case): void
+    {
+        $once = JsonLd::compact($case['document'], $case['context']);
+
+        Assert::same(
+            W3cExpandTest::canonical(JsonLd::compact($once, $case['context'])),
+            W3cExpandTest::canonical($once),
+        );
+    }
+
+    /** @return array<string, \Rasuvaeff\PropertyTesting\ArbitraryInterface> */
+    public static function compactionIsIdempotentGenerators(): array
+    {
+        return ['case' => JsonLdDocuments::documentAndContext()];
+    }
+
     #[Property(runs: 200)]
     public function expansionIsIdempotent(array $document): void
     {

@@ -36,6 +36,18 @@ final readonly class JsonLdDocuments
     }
 
     /**
+     * A document together with an independently generated compaction
+     * context: `['document' => ..., 'context' => ...]`.
+     */
+    public static function documentAndContext(): ArbitraryInterface
+    {
+        return Gen::record([
+            'document' => self::document(),
+            'context' => self::context(),
+        ]);
+    }
+
+    /**
      * A context object with simple term definitions and optional defaults.
      */
     public static function context(): ArbitraryInterface

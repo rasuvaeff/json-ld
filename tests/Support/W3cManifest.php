@@ -73,6 +73,8 @@ final readonly class W3cManifest
                 'processingMode' => $processingMode,
                 'syntaxOnly' => $syntaxOnly,
                 'option' => $option,
+                'id' => (string) $case['@id'],
+                'context' => isset($case['context']) ? $this->load((string) $case['context']) : null,
             ];
         }
     }

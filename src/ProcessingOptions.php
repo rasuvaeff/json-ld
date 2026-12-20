@@ -9,8 +9,8 @@ use Rasuvaeff\JsonLd\Loader\ContextLoaderInterface;
 use Rasuvaeff\JsonLd\Loader\InlineContextLoader;
 
 /**
- * Options shared by every top-level operation: expansion, flattening, the
- * node API and RDF conversion.
+ * Options shared by every top-level operation: expansion, compaction,
+ * flattening, the node API and RDF conversion.
  *
  * @api
  */
@@ -45,6 +45,8 @@ final readonly class ProcessingOptions
      * @param ContextLoaderInterface $loader loader for context references; the default never performs I/O
      * @param int $maxDepth see {@see self::$maxDepth}
      * @param int|null $maxBytes see {@see self::$maxBytes}
+     * @param bool $compactArrays compaction replaces single-item arrays by their item, unless the term asks for `@set`/`@list`
+     * @param bool $compactToRelative compaction writes document-relative IRIs relative to the base IRI
      *
      * @throws InvalidArgumentException when a limit is out of range
      */
@@ -55,6 +57,8 @@ final readonly class ProcessingOptions
         public ContextLoaderInterface $loader = new InlineContextLoader(),
         int $maxDepth = self::DEFAULT_MAX_DEPTH,
         ?int $maxBytes = null,
+        public bool $compactArrays = true,
+        public bool $compactToRelative = true,
     ) {
         if ($maxDepth < 1 || $maxDepth > self::MAX_DEPTH_LIMIT) {
             throw new InvalidArgumentException(
