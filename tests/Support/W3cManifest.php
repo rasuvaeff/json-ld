@@ -25,6 +25,8 @@ final readonly class W3cManifest
      *     expandContext: mixed,
      *     processingMode: ?string,
      *     option: array<string, mixed>,
+     *     id: string,
+     *     context: mixed,
      * }>
      */
     public function cases(string $suite): iterable

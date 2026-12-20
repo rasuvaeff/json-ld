@@ -8,6 +8,8 @@
         "summary": "build/infection-summary.log"
     },
     "testFramework": "testo",
+    // Unit only: the Benchmarks suite is timing-sensitive and would run in the initial test run.
+    "testFrameworkOptions": "--suite=Unit",
     // Run with --with-uncovered: the MSI is measured over all of src/, not only
     // over lines a test names in #[Covers]. Survivors are of three kinds, no ignores:
     // - ~16 mutants of constructor signature defaults (FalseValue/TrueValue) stay

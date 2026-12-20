@@ -106,13 +106,34 @@ final class LawsPropertyTest
     {
         $compacted = JsonLd::compact($case['document'], $case['context']);
 
-        Classify::cover(count($compacted) > 1 || !array_key_exists('@context', $compacted), 'compacted document has content', 50);
+        Classify::cover($this->usesTerm($compacted, $case['context']), 'a context term is selected', 50);
         Classify::when(array_key_exists('@graph', $compacted), 'several top-level nodes');
 
         Assert::same(
             W3cExpandTest::canonical(JsonLd::expand($compacted)),
             W3cExpandTest::canonical(JsonLd::expand($case['document'])),
         );
+    }
+
+    /**
+     * @param array<array-key, mixed> $compacted
+     * @param array<array-key, mixed> $context
+     */
+    private function usesTerm(array $compacted, array $context): bool
+    {
+        $terms = array_filter(array_keys($context), static fn(int|string $key): bool => !str_starts_with((string) $key, '@'));
+        $keys = [];
+        array_walk_recursive($compacted, static function (mixed $value, int|string $key) use (&$keys): void {
+            $keys[] = $key;
+        });
+        $nodes = $compacted['@graph'] ?? [$compacted];
+        foreach (is_array($nodes) ? $nodes : [] as $node) {
+            if (is_array($node)) {
+                $keys = [...$keys, ...array_keys($node)];
+            }
+        }
+
+        return array_intersect($terms, $keys) !== [];
     }
 
     /** @return array<string, \Rasuvaeff\PropertyTesting\ArbitraryInterface> */

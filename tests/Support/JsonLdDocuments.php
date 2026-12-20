@@ -36,15 +36,28 @@ final readonly class JsonLdDocuments
     }
 
     /**
-     * A document together with an independently generated compaction
-     * context: `['document' => ..., 'context' => ...]`.
+     * A document together with a compaction context:
+     * `['document' => ..., 'context' => ...]`. Mostly the document's own
+     * context, so that terms get selected, sometimes an unrelated one.
      */
     public static function documentAndContext(): ArbitraryInterface
     {
-        return Gen::record([
-            'document' => self::document(),
-            'context' => self::context(),
-        ]);
+        return Gen::flatMap(
+            self::context(),
+            static fn(array $context): ArbitraryInterface => Gen::record([
+                'document' => Gen::map(
+                    Gen::record([
+                        'context' => Gen::constant($context),
+                        'nodes' => Gen::nonEmptyArrayOf(self::node($context), maxSize: 3),
+                    ]),
+                    static fn(array $doc): array => self::normalize($doc),
+                ),
+                'context' => Gen::frequency([
+                    [3, Gen::constant($context)],
+                    [1, self::context()],
+                ]),
+            ]),
+        );
     }
 
     /**

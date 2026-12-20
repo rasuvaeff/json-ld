@@ -58,7 +58,7 @@ final class W3cFlattenTest
      * @var array<string, string>
      */
     private const array SKIPPED = [
-        'compactArrays option' => 'requires JSON-LD compaction, which this package does not implement',
+        'compactArrays option' => 'compacts the flattened output with a context; flatten() takes no context argument',
     ];
 
     #[DataProvider('suiteProvider')]

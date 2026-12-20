@@ -28,6 +28,8 @@ JSON-LD; emitting schema.org markup is rasuvaeff/yii3-seo's job.
 1. **No implicit I/O.** `JsonLd::expand()` never fetches anything by itself.
    A remote `@context` URL, `@import` or a string document reference goes only
    through the `ContextLoaderInterface` passed in `ProcessingOptions(loader: …)`.
+   The same holds for `JsonLd::compact()`: a `$context` string that is not inline
+   JSON is a reference resolved by that loader.
    The default `InlineContextLoader` refuses every URL, and a document that
    references a remote context then fails with `loading remote context failed`.
    Whatever a loader throws reaches the caller as `DocumentLoadingException`
