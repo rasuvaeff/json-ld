@@ -29,12 +29,21 @@ final class IriCompactor
      */
     public function __construct(private readonly bool $relative = true)
     {
-        $this->inverse = new \WeakMap();
+        /** @var \WeakMap<ActiveContext, InverseContext> $inverse */
+        $inverse = new \WeakMap();
+        $this->inverse = $inverse;
     }
 
     public function inverse(ActiveContext $context): InverseContext
     {
-        return $this->inverse[$context] ??= InverseContext::of($context);
+        $cached = $this->inverse[$context] ?? null;
+
+        if (!$cached instanceof InverseContext) {
+            $cached = InverseContext::of($context);
+            $this->inverse[$context] = $cached;
+        }
+
+        return $cached;
     }
 
     /**
@@ -243,10 +252,10 @@ final class IriCompactor
             $preferred[] = Keywords::REVERSE;
         }
 
-        if (($typeLanguageValue === Keywords::ID || $typeLanguageValue === Keywords::REVERSE)
-            && $map !== null && is_string($map[Keywords::ID] ?? null)
-        ) {
-            $id = $map[Keywords::ID];
+        /** @var JsonValue $id */
+        $id = $map !== null ? ($map[Keywords::ID] ?? null) : null;
+
+        if (($typeLanguageValue === Keywords::ID || $typeLanguageValue === Keywords::REVERSE) && is_string($id)) {
             $compactedId = $this->compact($context, $id, vocab: true);
 
             if ($context->term($compactedId)?->iri === $id) {

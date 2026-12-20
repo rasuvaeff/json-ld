@@ -49,22 +49,22 @@ final readonly class InverseContext
             $entry = &$entries[$iri][$container];
 
             if ($definition->reverse) {
-                $entry[Keywords::TYPE][Keywords::REVERSE] ??= $term;
+                self::claim($entry[Keywords::TYPE], Keywords::REVERSE, $term);
             } elseif ($definition->type === Keywords::NONE) {
-                $entry[Keywords::LANGUAGE][self::ANY] ??= $term;
-                $entry[Keywords::TYPE][self::ANY] ??= $term;
+                self::claim($entry[Keywords::LANGUAGE], self::ANY, $term);
+                self::claim($entry[Keywords::TYPE], self::ANY, $term);
             } elseif ($definition->type !== null) {
-                $entry[Keywords::TYPE][$definition->type] ??= $term;
+                self::claim($entry[Keywords::TYPE], $definition->type, $term);
             } elseif ($definition->hasLanguage || $definition->hasDirection) {
-                $entry[Keywords::LANGUAGE][self::languageKey($definition->hasLanguage, $definition->language, $definition->hasDirection, $definition->direction)] ??= $term;
+                self::claim($entry[Keywords::LANGUAGE], self::languageKey($definition->hasLanguage, $definition->language, $definition->hasDirection, $definition->direction), $term);
             } elseif ($context->direction !== null) {
-                $entry[Keywords::LANGUAGE][strtolower(($context->language ?? '') . '_' . $context->direction)] ??= $term;
-                $entry[Keywords::LANGUAGE][Keywords::NONE] ??= $term;
-                $entry[Keywords::TYPE][Keywords::NONE] ??= $term;
+                self::claim($entry[Keywords::LANGUAGE], strtolower(($context->language ?? '') . '_' . $context->direction), $term);
+                self::claim($entry[Keywords::LANGUAGE], Keywords::NONE, $term);
+                self::claim($entry[Keywords::TYPE], Keywords::NONE, $term);
             } else {
-                $entry[Keywords::LANGUAGE][$defaultLanguage] ??= $term;
-                $entry[Keywords::LANGUAGE][Keywords::NONE] ??= $term;
-                $entry[Keywords::TYPE][Keywords::NONE] ??= $term;
+                self::claim($entry[Keywords::LANGUAGE], $defaultLanguage, $term);
+                self::claim($entry[Keywords::LANGUAGE], Keywords::NONE, $term);
+                self::claim($entry[Keywords::TYPE], Keywords::NONE, $term);
             }
 
             unset($entry);
@@ -104,6 +104,16 @@ final readonly class InverseContext
         }
 
         return null;
+    }
+
+    /**
+     * @param array<string, string> $map
+     */
+    private static function claim(array &$map, string $key, string $term): void
+    {
+        if (!array_key_exists($key, $map)) {
+            $map[$key] = $term;
+        }
     }
 
     private static function languageKey(bool $hasLanguage, ?string $language, bool $hasDirection, ?string $direction): string

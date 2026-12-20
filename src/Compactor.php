@@ -263,7 +263,7 @@ final class Compactor
                 $nest = $this->nestTerm($context, $itemProperty);
 
                 if ($nest !== null) {
-                    $nested = is_array($result[$nest] ?? null) ? $result[$nest] : [];
+                    $nested = self::mapAt($result, $nest);
                     self::addValue($nested, $itemProperty, [], asArray: true);
                     $result[$nest] = $nested;
                 } else {
@@ -278,7 +278,7 @@ final class Compactor
                 $nest = $this->nestTerm($context, $itemProperty);
 
                 if ($nest !== null) {
-                    $nested = is_array($result[$nest] ?? null) ? $result[$nest] : [];
+                    $nested = self::mapAt($result, $nest);
                     $this->compactItem($context, $itemProperty, $expandedItem, $nested);
                     $result[$nest] = $nested;
                 } else {
@@ -340,7 +340,7 @@ final class Compactor
 
         if ($isGraph) {
             if ($hasGraph && in_array(Keywords::ID, $container, strict: true)) {
-                $map = is_array($result[$itemProperty] ?? null) ? $result[$itemProperty] : [];
+                $map = self::mapAt($result, $itemProperty);
                 /** @var JsonValue $id */
                 $id = $item[Keywords::ID] ?? null;
                 $key = is_string($id)
@@ -349,7 +349,7 @@ final class Compactor
                 self::addValue($map, $key, $compactedItem, $asArray);
                 $result[$itemProperty] = $map;
             } elseif ($hasGraph && in_array(Keywords::INDEX, $container, strict: true) && Values::isSimpleGraphObject($item)) {
-                $map = is_array($result[$itemProperty] ?? null) ? $result[$itemProperty] : [];
+                $map = self::mapAt($result, $itemProperty);
                 /** @var JsonValue $index */
                 $index = $item[Keywords::INDEX] ?? null;
                 self::addValue($map, is_string($index) ? $index : Keywords::NONE, $compactedItem, $asArray);
@@ -363,8 +363,10 @@ final class Compactor
             } else {
                 $graph = [$this->alias($context, Keywords::GRAPH) => $compactedItem];
 
-                if (is_string($item[Keywords::ID] ?? null)) {
-                    $graph[$this->alias($context, Keywords::ID)] = $this->iris->compact($context, $item[Keywords::ID]);
+                $graphId = self::stringAt($item, Keywords::ID);
+
+                if ($graphId !== null) {
+                    $graph[$this->alias($context, Keywords::ID)] = $this->iris->compact($context, $graphId);
                 }
 
                 if (array_key_exists(Keywords::INDEX, $item)) {
@@ -388,7 +390,7 @@ final class Compactor
         }
 
         $kind = $mapContainer[0];
-        $map = is_array($result[$itemProperty] ?? null) ? $result[$itemProperty] : [];
+        $map = self::mapAt($result, $itemProperty);
         $containerKey = $this->alias($context, $kind);
         $indexKey = $definition->index ?? Keywords::INDEX;
         $mapKey = null;
@@ -399,9 +401,9 @@ final class Compactor
                 $compactedItem = $item[Keywords::VALUE];
             }
 
-            $mapKey = is_string($item[Keywords::LANGUAGE] ?? null) ? $item[Keywords::LANGUAGE] : null;
+            $mapKey = self::stringAt($item, Keywords::LANGUAGE);
         } elseif ($kind === Keywords::INDEX && $indexKey === Keywords::INDEX) {
-            $mapKey = is_string($item[Keywords::INDEX] ?? null) ? $item[Keywords::INDEX] : null;
+            $mapKey = self::stringAt($item, Keywords::INDEX);
         } elseif ($kind === Keywords::INDEX) {
             if (!is_array($compactedItem) || !array_key_exists($indexKey, $compactedItem)) {
                 $containerKey = $this->iris->compact($context, (string) $this->processor->expandIri($context, $indexKey, vocab: true), vocab: true);
@@ -410,8 +412,9 @@ final class Compactor
             }
             [$mapKey, $compactedItem] = self::takeFirst($compactedItem, $containerKey);
         } elseif ($kind === Keywords::ID) {
-            if (is_array($compactedItem) && is_string($compactedItem[$containerKey] ?? null)) {
-                $mapKey = $compactedItem[$containerKey];
+            $mapKey = is_array($compactedItem) ? self::stringAt($compactedItem, $containerKey) : null;
+
+            if ($mapKey !== null && is_array($compactedItem)) {
                 unset($compactedItem[$containerKey]);
             }
         } else {
@@ -455,6 +458,30 @@ final class Compactor
         }
 
         return [$first, $compactedItem];
+    }
+
+    /**
+     * @param array<array-key, mixed> $object
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function mapAt(array $object, string $key): array
+    {
+        /** @var JsonValue $value */
+        $value = $object[$key] ?? null;
+
+        return is_array($value) ? $value : [];
+    }
+
+    /**
+     * @param array<array-key, mixed> $object
+     */
+    private static function stringAt(array $object, string $key): ?string
+    {
+        /** @var JsonValue $value */
+        $value = $object[$key] ?? null;
+
+        return is_string($value) ? $value : null;
     }
 
     private function nestTerm(ActiveContext $context, string $itemProperty): ?string

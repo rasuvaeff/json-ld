@@ -28,8 +28,12 @@ final readonly class ValueCompactor
     public function compact(ActiveContext $context, ?string $activeProperty, array $value): mixed
     {
         $definition = $activeProperty !== null ? $context->term($activeProperty) : null;
-        $language = ($definition->hasLanguage ?? false) ? $definition->language : $context->language;
-        $direction = ($definition->hasDirection ?? false) ? $definition->direction : $context->direction;
+        $language = $definition instanceof \Rasuvaeff\JsonLd\Context\TermDefinition && $definition->hasLanguage ? $definition->language : $context->language;
+        $direction = $definition instanceof \Rasuvaeff\JsonLd\Context\TermDefinition && $definition->hasDirection ? $definition->direction : $context->direction;
+        /** @var JsonValue $type */
+        $type = $value[Keywords::TYPE] ?? null;
+        /** @var JsonValue $raw */
+        $raw = $value[Keywords::VALUE] ?? null;
         $typeMapping = $definition?->type;
         $indexContainer = in_array(Keywords::INDEX, $definition->container ?? [], strict: true);
         $indexAllowed = !array_key_exists(Keywords::INDEX, $value) || $indexContainer;
@@ -47,27 +51,27 @@ final readonly class ValueCompactor
             } elseif (is_string($id) && $typeMapping === Keywords::VOCAB) {
                 $result = $this->iris->compact($context, $id, vocab: true);
             }
-        } elseif (array_key_exists(Keywords::TYPE, $value) && $value[Keywords::TYPE] === $typeMapping) {
-            $result = $value[Keywords::VALUE] ?? null;
+        } elseif (array_key_exists(Keywords::TYPE, $value) && $type === $typeMapping) {
+            $result = $raw;
         } elseif ($typeMapping === Keywords::NONE || array_key_exists(Keywords::TYPE, $value)) {
             $scalar = false;
-            if (is_string($value[Keywords::TYPE] ?? null)) {
-                $result[Keywords::TYPE] = $this->iris->compact($context, $value[Keywords::TYPE], vocab: true);
-            } elseif (is_array($value[Keywords::TYPE] ?? null)) {
+            if (is_string($type)) {
+                $result[Keywords::TYPE] = $this->iris->compact($context, $type, vocab: true);
+            } elseif (is_array($type)) {
                 $result[Keywords::TYPE] = array_map(
-                    fn(mixed $type): mixed => is_string($type) ? $this->iris->compact($context, $type, vocab: true) : $type,
-                    $value[Keywords::TYPE],
+                    fn(mixed $item): mixed => is_string($item) ? $this->iris->compact($context, $item, vocab: true) : $item,
+                    $type,
                 );
             }
-        } elseif (array_key_exists(Keywords::VALUE, $value) && !is_string($value[Keywords::VALUE])) {
+        } elseif (array_key_exists(Keywords::VALUE, $value) && !is_string($raw)) {
             $scalar = $indexAllowed;
-            $result = $indexAllowed ? $value[Keywords::VALUE] : $value;
+            $result = $indexAllowed ? $raw : $value;
         } elseif (array_key_exists(Keywords::VALUE, $value)
             && self::same($value[Keywords::LANGUAGE] ?? null, $language)
             && self::same($value[Keywords::DIRECTION] ?? null, $direction)
             && $indexAllowed
         ) {
-            $result = $value[Keywords::VALUE];
+            $result = $raw;
         } else {
             $scalar = false;
         }
