@@ -17,10 +17,10 @@ description: >-
 
 # rasuvaeff/json-ld
 
-JSON-LD 1.1 processor: expansion, flattening, node API, RDF (N-Quads).
+JSON-LD 1.1 processor: expansion, compaction, flattening, node API, RDF (N-Quads).
 Namespace `Rasuvaeff\JsonLd\`. Passes the W3C JSON-LD API test suite for
-expand, flatten, toRdf and fromRdf, and the W3C RDFC-1.0 suite (compaction,
-framing and JSON-LD 1.0 processing mode are not implemented). It reads
+expand, compact, flatten, toRdf and fromRdf, and the W3C RDFC-1.0 suite (framing
+and JSON-LD 1.0 processing mode are not implemented). It reads
 JSON-LD; emitting schema.org markup is rasuvaeff/yii3-seo's job.
 
 ## Safety rules — verify these on every change

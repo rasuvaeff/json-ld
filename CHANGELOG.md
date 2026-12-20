@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.1.0 — 2026-12-20
+
+- **Added:** JSON-LD 1.1 compaction, `JsonLd::compact($input, $context, $options)`: inverse
+  context, term selection, IRI compaction (terms, compact IRIs, `@vocab`, relative IRIs), value
+  compaction (`@type`, `@language`, `@direction`, `@json`) and every container (`@list`, `@set`,
+  `@index` incl. property-valued, `@language`, `@id`, `@type`, `@graph`), scoped contexts,
+  `@reverse`, `@included`, `@nest`. Passes the W3C compact suite: 234 of 234 JSON-LD 1.1 cases
+  (the 13 cases of the 1.0 processing mode are not run).
+- **Added:** `ProcessingOptions` parameters `compactArrays` and `compactToRelative` (both default
+  `true`), appended after the existing ones.
+- **Fixed:** a `null` entry of a context array that follows a context defining protected terms
+  (`[{"p": {"@protected": true}}, null]`) now fails with `invalid context nullification`; before,
+  only protected terms of the context active before the array were checked.
+- Framing is still not implemented.
+
 ## 1.0.1 — 2026-11-22
 
 - Mutation testing now counts code that no test credits (`infection --with-uncovered`), so the

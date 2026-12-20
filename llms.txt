@@ -21,8 +21,10 @@ Runtime deps: `ext-json`, `ext-mbstring`, `psr/http-client ^1.0`,
   (`loading remote context failed` / `loading document failed`), original as `getPrevious()`;
   inside a term's scoped `@context` the W3C algorithm reports `invalid scoped context`
   with that `DocumentLoadingException` as previous.
-- Scope: expansion, flattening, node API, toRdf/fromRdf, N-Quads, RDFC-1.0.
-  Not implemented: compaction, framing, JSON-LD 1.0 processing mode.
+- Scope: expansion, compaction, flattening, node API, toRdf/fromRdf, N-Quads, RDFC-1.0.
+  Not implemented: framing, JSON-LD 1.0 processing mode.
+- `expand(compact(x, ctx))` equals `expand(x)`; compaction output starts with `@context`
+  unless the context is empty, several top-level nodes go under `@graph`.
 - Compare RDF with `Dataset::equals()` (RDFC-1.0 isomorphism), not text.
 
 ## API
@@ -32,7 +34,7 @@ use Rasuvaeff\JsonLd\JsonLd;
 use Rasuvaeff\JsonLd\ProcessingOptions;
 use Rasuvaeff\JsonLd\RdfDirection;
 
-// constructor order: base, documentUrl, expandContext, loader, maxDepth, maxBytes
+// constructor order: base, documentUrl, expandContext, loader, maxDepth, maxBytes, compactArrays, compactToRelative
 $o = new ProcessingOptions(
     base: 'https://example.com/',
     documentUrl: null,
@@ -40,9 +42,12 @@ $o = new ProcessingOptions(
     loader: $loader,
     maxDepth: 512,      // nesting cap for inline JSON strings and for expansion (document nested too deeply)
     maxBytes: null,     // length cap for inline JSON strings (document too large); null = no limit
+    compactArrays: true,      // compaction: single values out of arrays unless the term has @set/@list
+    compactToRelative: true,  // compaction: document-relative IRIs relative to the base IRI
 );
 
 JsonLd::expand(array|string $input, ?ProcessingOptions $o = null): list<mixed>;
+JsonLd::compact(array|string $input, array|string|null $context, ?ProcessingOptions $o = null): array<string, mixed>;
 JsonLd::flatten(array|string $input, ?ProcessingOptions $o = null): list<array>;   // sorted by @id, blank nodes _:b0...
 JsonLd::document(array|string $input, ?ProcessingOptions $o = null): Graph\Document;
 JsonLd::toRdf(array|string $input, ?ProcessingOptions $o = null, bool $produceGeneralizedRdf = false, ?RdfDirection $rdfDirection = null): Rdf\Dataset;

@@ -4,13 +4,14 @@ Guidance for AI agents working on this package. Read before changing code.
 
 ## What this is
 
-JSON-LD 1.1 processor for PHP: expand, flatten, node API, RDF, N-Quads and
+JSON-LD 1.1 processor for PHP: expand, compact, flatten, node API, RDF, N-Quads and
 RDF Dataset Canonicalization (RDFC-1.0). Namespace: `Rasuvaeff\JsonLd`
 (PSR-4: `src/`). The public API turns compact JSON-LD documents into
 expanded/flattened forms, exposes the node API (built from the node map) and
 converts to RDF datasets serialized as N-Quads, with a canonical form and
 hash. It reads JSON-LD; it is not a schema.org emitter (that is
-`rasuvaeff/yii3-seo`). Scope for 1.0: no compaction, no framing.
+`rasuvaeff/yii3-seo`). Compaction since 1.1 (`Compactor` + `Compaction\*`, all
+`@internal` behind `JsonLd::compact`); framing is not implemented.
 
 ## Golden rules
 
@@ -58,8 +59,9 @@ make release-check
 
 ## Invariants & gotchas
 
-- W3C suite (`tests/fixtures/w3c`): the `Unit` suite runs expand, flatten, toRdf and
-  fromRdf; JSON-LD 1.0 cases (`processingMode`/`specVersion` json-ld-1.0) are not run
+- W3C suite (`tests/fixtures/w3c`): the `Unit` suite runs expand, compact, flatten, toRdf and
+  fromRdf; compact runs 234 of 234 JSON-LD 1.1 cases, `W3cCompactTest::JSON_LD_10` pins the 13
+  1.0-mode cases left out (keep both numbers in sync with the manifest); JSON-LD 1.0 cases (`processingMode`/`specVersion` json-ld-1.0) are not run
   (see `W3cManifest`), the remaining skips live in the `SKIPPED` constants of the
   `W3c*Test` classes with their reasons. The harnesses compare
   `errorCode()->value` with `expectErrorCode`.
