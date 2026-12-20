@@ -36,11 +36,15 @@ final class FramingRun
     /** @var array<string, int> blank node identifier => output node objects carrying it */
     private array $blankNodeUses = [];
 
+    private int $nodes = 0;
+
     /**
      * @param array<string, array<string, array<string, mixed>>> $graphs node map graphs
      * @param bool $merged frame the merge of every graph (the frame has no top-level `@graph`)
+     * @param string $nullMarker stands for a `null` default in the result
+     * @param int $maxDepth deepest embedding of nodes in nodes
      */
-    public function __construct(array $graphs, bool $merged, private readonly FrameOptions $options)
+    public function __construct(array $graphs, bool $merged, private readonly FrameOptions $options, private readonly string $nullMarker, private readonly int $maxDepth)
     {
         ksort($graphs, SORT_STRING);
 
@@ -82,6 +86,10 @@ final class FramingRun
      */
     private function frame(array $ids, mixed $frame, string $graph, bool $embedded, bool $topLevel, EmbedSet $embeds, array $stack): array
     {
+        if ($frame === []) {
+            return [];
+        }
+
         $frame = self::validate($frame);
         $embed = $this->embedFlag($frame);
         $explicit = $this->flag($frame, '@explicit', $this->options->explicit);
@@ -99,10 +107,15 @@ final class FramingRun
 
             $unique = $topLevel ? new EmbedSet() : $embeds;
             $output = [Keywords::ID => $id];
-            $this->count($id);
 
             if (!$embedded && $unique->has($graph, $id)) {
                 continue;
+            }
+
+            $this->count($id);
+
+            if (++$this->nodes > $this->options->maxNodes) {
+                throw new InvalidInputException(ErrorCode::DocumentTooLarge, sprintf('framed output exceeds %d nodes', $this->options->maxNodes));
             }
 
             if ($embedded && ($embed === Embed::Never || in_array([$graph, $id], $stack, strict: true)
@@ -111,6 +124,10 @@ final class FramingRun
                 $outputs[] = $output;
 
                 continue;
+            }
+
+            if (count($stack) >= $this->maxDepth) {
+                throw new InvalidInputException(ErrorCode::DocumentTooDeep);
             }
 
             $unique->add($graph, $id);
@@ -130,7 +147,7 @@ final class FramingRun
 
             $output = $this->frameProperties($output, $subject, $frame, $graph, $embed, $explicit, $requireAll, $unique, $inner);
             $output = $this->addDefaults($output, $frame);
-            $output = $this->frameReverse($output, $id, $frame, $graph, $topLevel, $unique, $inner);
+            $output = $this->frameReverse($output, $id, $frame, $graph, $unique, $inner);
 
             $outputs[] = $output;
         }
@@ -307,7 +324,10 @@ final class FramingRun
 
             /** @var JsonValue $default */
             $default = $next['@default'] ?? '@null';
-            $output[$property] = is_array($default) && array_is_list($default) ? $default : [$default];
+            $output[$property] = array_map(
+                fn(mixed $item): mixed => $item === '@null' ? $this->nullMarker : $item,
+                is_array($default) && array_is_list($default) ? $default : [$default],
+            );
         }
 
         return $output;
@@ -320,7 +340,7 @@ final class FramingRun
      *
      * @return array<string, mixed>
      */
-    private function frameReverse(array $output, string $id, array $frame, string $graph, bool $topLevel, EmbedSet $embeds, array $stack): array
+    private function frameReverse(array $output, string $id, array $frame, string $graph, EmbedSet $embeds, array $stack): array
     {
         $reverseFrame = $frame[Keywords::REVERSE] ?? null;
 
@@ -340,8 +360,11 @@ final class FramingRun
                     continue;
                 }
 
-                $reverse[$property] ??= [];
-                array_push($reverse[$property], ...$this->frame([strval($subjectId)], $subframe, $graph, embedded: true, topLevel: $topLevel, embeds: $embeds, stack: $stack));
+                $referring = $this->frame([strval($subjectId)], $subframe, $graph, embedded: true, topLevel: false, embeds: $embeds, stack: $stack);
+
+                if ($referring !== []) {
+                    $reverse[$property] = [...$reverse[$property] ?? [], ...$referring];
+                }
             }
         }
 
@@ -384,6 +407,13 @@ final class FramingRun
                 ) {
                     throw new InvalidInputException(ErrorCode::InvalidFrame, sprintf('%s in a frame must be an absolute IRI or a wildcard', $keyword));
                 }
+            }
+        }
+
+        /** @var JsonValue $patterns */
+        foreach ($map as $property => $patterns) {
+            if (!str_starts_with(strval($property), '@') && is_array($patterns) && array_is_list($patterns) && count($patterns) > 1) {
+                throw new InvalidInputException(ErrorCode::InvalidFrame, sprintf('property "%s" of a frame must hold a single object', $property));
             }
         }
 
@@ -439,14 +469,14 @@ final class FramingRun
      */
     private function prune(mixed $value): mixed
     {
-        if (!is_array($value)) {
+        if (!is_array($value) || array_key_exists(Keywords::VALUE, $value)) {
             return $value;
         }
 
         /** @var JsonValue $id */
         $id = $value[Keywords::ID] ?? null;
 
-        if (!array_key_exists(Keywords::VALUE, $value) && is_string($id) && ($this->blankNodeUses[$id] ?? 0) === 1) {
+        if (is_string($id) && ($this->blankNodeUses[$id] ?? 0) === 1) {
             unset($value[Keywords::ID]);
         }
 

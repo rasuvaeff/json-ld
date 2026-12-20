@@ -42,34 +42,20 @@ final readonly class FrameMatcher
             $values = is_array($node[$key] ?? null) ? $node[$key] : (array_key_exists($key, $node) ? [$node[$key]] : []);
 
             if ($key === Keywords::ID) {
-                $match = $patterns === [] || self::isWildcard($patterns[0]) || in_array($node[Keywords::ID] ?? null, $patterns, strict: true);
-
-                if (!$requireAll) {
-                    return $match;
+                // `@id` and `@type` decide alone: a mismatch ends the matching (section 4.1.3, step 3)
+                if ($patterns === [] || (!self::isWildcard($patterns[0]) && !in_array($node[Keywords::ID] ?? null, $patterns, strict: true))) {
+                    return false;
                 }
+
+                $match = true;
             } elseif ($key === Keywords::TYPE) {
                 $wildcard = false;
 
-                if ($patterns === []) {
-                    if ($values !== []) {
-                        return false;
-                    }
-
-                    $match = true;
-                } elseif (count($patterns) === 1 && self::isWildcard($patterns[0])) {
-                    $match = $values !== [];
-                } else {
-                    $match = false;
-
-                    /** @var JsonValue $type */
-                    foreach ($patterns as $type) {
-                        $match = $match || (is_array($type) && array_key_exists('@default', $type)) || in_array($type, $values, strict: true);
-                    }
-
-                    if (!$requireAll) {
-                        return $match;
-                    }
+                if (!self::typeMatches($patterns, $values)) {
+                    return false;
                 }
+
+                $match = true;
             } elseif (str_starts_with($key, '@') || $key === ExpansionRun::EMPTY) {
                 continue;
             } else {
@@ -103,6 +89,30 @@ final readonly class FrameMatcher
     }
 
     /**
+     * @param list<mixed> $patterns
+     * @param list<mixed> $types
+     */
+    private static function typeMatches(array $patterns, array $types): bool
+    {
+        if ($patterns === []) {
+            return $types === [];
+        }
+
+        if (self::isWildcard($patterns[0])) {
+            return $types !== [];
+        }
+
+        /** @var JsonValue $pattern */
+        foreach ($patterns as $pattern) {
+            if ((is_array($pattern) && array_key_exists('@default', $pattern)) || in_array($pattern, $types, strict: true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param array<array-key, mixed> $pattern a value pattern or the frame of a property value
      * @param array<array-key, mixed> $value
      */
@@ -112,7 +122,7 @@ final readonly class FrameMatcher
         $types = self::listOf($pattern[Keywords::TYPE] ?? null);
         $languages = self::listOf($pattern[Keywords::LANGUAGE] ?? null);
 
-        if ($values === [] && $types === [] && $languages === []) {
+        if (!array_key_exists(Keywords::VALUE, $pattern) && $types === [] && $languages === []) {
             return true;
         }
 
@@ -135,23 +145,28 @@ final readonly class FrameMatcher
 
         if (array_key_exists(Keywords::LIST, $pattern)) {
             $listPattern = is_array($pattern[Keywords::LIST]) ? ($pattern[Keywords::LIST][0] ?? null) : null;
-            $list = is_array($values[0] ?? null) ? ($values[0][Keywords::LIST] ?? null) : null;
 
-            if (!is_array($listPattern) || !is_array($list)) {
+            if (!is_array($listPattern)) {
                 return false;
             }
 
-            /** @var JsonValue $item */
-            foreach ($list as $item) {
-                if (is_array($item) && $this->itemMatches($listPattern, $item, $requireAll)) {
-                    return true;
+            /** @var JsonValue $value */
+            foreach ($values as $value) {
+                /** @var JsonValue $list */
+                $list = is_array($value) ? ($value[Keywords::LIST] ?? null) : null;
+
+                /** @var JsonValue $item */
+                foreach (is_array($list) ? $list : [] as $item) {
+                    if (is_array($item) && $this->itemMatches($listPattern, $item, $requireAll)) {
+                        return true;
+                    }
                 }
             }
 
             return false;
         }
 
-        if (array_key_exists(Keywords::VALUE, $pattern) || array_keys($pattern) === [Keywords::ID]) {
+        if (self::isValuePattern($pattern) || self::isNodePattern($pattern)) {
             /** @var JsonValue $value */
             foreach ($values as $value) {
                 if (is_array($value) && $this->itemMatches($pattern, $value, $requireAll)) {
@@ -171,7 +186,11 @@ final readonly class FrameMatcher
      */
     private function itemMatches(array $pattern, array $item, bool $requireAll): bool
     {
-        if (array_key_exists(Keywords::VALUE, $pattern)) {
+        if (self::isWildcard($pattern)) {
+            return true;
+        }
+
+        if (self::isValuePattern($pattern)) {
             return self::valueMatches($pattern, $item);
         }
 
@@ -180,6 +199,33 @@ final readonly class FrameMatcher
         $node = is_string($id) ? ($this->nodes[$id] ?? null) : null;
 
         return $node !== null && $this->matches($node, $pattern, $requireAll);
+    }
+
+    /**
+     * @param array<array-key, mixed> $pattern
+     */
+    private static function isValuePattern(array $pattern): bool
+    {
+        return array_key_exists(Keywords::VALUE, $pattern) || array_key_exists(Keywords::LANGUAGE, $pattern);
+    }
+
+    /**
+     * Whether the pattern constrains the referenced node; one with flags or
+     * `@default` only does not.
+     *
+     * @param array<array-key, mixed> $pattern
+     */
+    private static function isNodePattern(array $pattern): bool
+    {
+        foreach (array_keys($pattern) as $key) {
+            $key = strval($key);
+
+            if ($key === Keywords::ID || $key === Keywords::TYPE || (!str_starts_with($key, '@') && $key !== ExpansionRun::EMPTY)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

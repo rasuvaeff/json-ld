@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- ErrorCode is documented as open: minor releases may add cases. Removed or changed cases stay breaks. -->
+<roave-bc-check>
+    <baseline>
+        <ignored-regex>#^\[BC\] ADDED: Case Rasuvaeff\\JsonLd\\Exception\\ErrorCode::\w+ was added$#</ignored-regex>
+    </baseline>
+</roave-bc-check>

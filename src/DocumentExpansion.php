@@ -26,20 +26,22 @@ final class DocumentExpansion
      * @param string|array<mixed> $input
      * @param bool $frameExpansion expand a frame (JSON-LD 1.1 Framing): framing keywords, wildcards and
      *                             free-floating nodes stay, a lone top-level `@graph` is not unwrapped
+     * @param string|null $location where the document was loaded from, when it is not the document that
+     *                              {@see ProcessingOptions::$documentUrl} describes (a frame)
      *
      * @return list<mixed>
      *
      * @throws JsonLdException
      */
-    public static function run(string|array $input, ?ProcessingOptions $options = null, bool $frameExpansion = false): array
+    public static function run(string|array $input, ?ProcessingOptions $options = null, bool $frameExpansion = false, ?string $location = null): array
     {
         $options ??= new ProcessingOptions();
         [$document, $documentUrl] = self::load($input, $options, $frameExpansion);
 
-        $base = $options->base ?? $documentUrl;
+        $base = $options->base ?? $location ?? $documentUrl;
         $baseUrl = $documentUrl ?? $base;
 
-        $processor = new ContextProcessor($options->loader);
+        $processor = new ContextProcessor($options->loader, $frameExpansion ? ExpansionRun::FRAMING_KEYWORDS : []);
         $context = new ActiveContext(base: $base, originalBase: $base);
 
         if ($options->expandContext !== null) {
@@ -55,7 +57,7 @@ final class DocumentExpansion
         }
 
         /** @var JsonValue $expanded */
-        $expanded = (new ExpansionRun($processor, $baseUrl, $options->maxDepth, $frameExpansion))->expand($context, null, $document);
+        $expanded = (new ExpansionRun($processor, $location ?? $baseUrl, $options->maxDepth, $frameExpansion))->expand($context, null, $document);
         if (!$frameExpansion && is_array($expanded) && !array_is_list($expanded)
             && count($expanded) === 1
             && array_key_exists(Keywords::GRAPH, $expanded)
@@ -78,19 +80,21 @@ final class DocumentExpansion
      *
      * @param string|array<mixed> $input
      *
-     * @return array{0: JsonValue, 1: string|null} the document and its URL
+     * @return array{0: JsonValue, 1: string|null, 2: string|null} the document, its URL (the `documentUrl` option
+     *                                                            wins) and the URL the loader reported
      *
      * @throws JsonLdException
      */
     public static function load(string|array $input, ProcessingOptions $options, bool $frame = false): array
     {
         $documentUrl = $options->documentUrl;
+        $location = null;
 
         if (is_string($input)) {
             $trimmed = ltrim($input);
 
             if ($trimmed !== '' && ($trimmed[0] === '{' || $trimmed[0] === '[')) {
-                return [Json::decode($input, $options->maxDepth, $options->maxBytes, markEmptyObjects: $frame), $documentUrl];
+                return [Json::decode($input, $options->maxDepth, $options->maxBytes, markEmptyObjects: $frame), $documentUrl, null];
             }
 
             try {
@@ -105,14 +109,15 @@ final class DocumentExpansion
 
             $input = $loaded->document;
 
-            if ($loaded->documentUrl !== '' && $documentUrl === null) {
-                $documentUrl = $loaded->documentUrl;
+            if ($loaded->documentUrl !== '') {
+                $location = $loaded->documentUrl;
+                $documentUrl ??= $location;
             }
         }
 
         /** @var JsonValue $document */
         $document = $frame ? Json::markEmptyObjects($input) : $input;
 
-        return [$document, $documentUrl];
+        return [$document, $documentUrl, $location];
     }
 }

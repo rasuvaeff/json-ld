@@ -17,10 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cases of the 1.0 processing mode are not run). Output is always in code-point order; there is
   no `ordered` option.
 - **Added:** `FrameOptions` (`embed`, `explicit`, `requireAll`, `omitDefault`, `omitGraph`,
-  `pruneBlankNodeIdentifiers`) and the `Embed` enum (`Always`, `Once`, `Never`).
+  `pruneBlankNodeIdentifiers`, `maxNodes`: the output size limit, 100 000 nodes) and the `Embed` enum (`Always`, `Once`, `Never`).
 - **Added:** `ErrorCode::InvalidFrame` (`invalid frame`) and `ErrorCode::InvalidEmbedValue`
   (`invalid @embed value`), the error codes of JSON-LD 1.1 Framing. An exhaustive `match` over
-  `ErrorCode` needs the two new cases.
+  `ErrorCode` needs the two new cases. From now on `ErrorCode` is documented as open: minor
+  releases may add cases, keep a `default` arm.
 - No behaviour change for expand, compact, flatten, the node API or RDF conversion.
 
 ## 1.1.0 — 2026-12-20

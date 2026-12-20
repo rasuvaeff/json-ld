@@ -130,20 +130,32 @@ $framed = JsonLd::frame($document, [
 - Matching by `@type`, `@id`, properties, the wildcard `{}`, match-none `[]`, value patterns
   (`@value`, `@type`, `@language`), node and list patterns, `@default` (also a default
   `@type`), `@requireAll`; `@graph` in the frame frames named graphs, `@reverse` embeds the
-  nodes that refer to the matched one, `@included` is supported.
+  nodes that refer to the matched one, `@included` is supported. A property takes one pattern.
+- An `@id` or `@type` that does not match, or a match-none property the node has, rules the node
+  out. A node pattern is tested against the referenced node: `'holds' => ['@type' => 'Book']`
+  alone matches only nodes that hold a book.
 - Flags per node in the frame (`@embed`: `@always`/`@once`/`@never`, `true`/`false`;
-  `@explicit`; `@omitDefault`; `@requireAll`), defaults in `FrameOptions`. Cycles never
+  `@explicit`; `@requireAll`) and `@omitDefault` in the frame of the property it is about; defaults
+  in `FrameOptions`. Framing keywords may be aliased in the frame's `@context`. Cycles never
   embed: a node already being embedded becomes a reference.
 - **`{}` and `[]` differ in frames.** Inline JSON keeps them apart by itself. A frame given as
   PHP arrays writes the wildcard as `new \stdClass()`; a bare `[]` is the empty array
-  (match none) — except for the whole frame, where `[]` means `{}`.
+  (match none) — except for the whole frame and a top-level `@graph`, where `[]` means `{}`.
+  The result is PHP arrays, so an empty object in it is `[]`.
+- Limits for untrusted input: nodes embed at most `ProcessingOptions::$maxDepth` deep
+  (`document nested too deeply`), the output holds at most `FrameOptions::$maxNodes` nodes and
+  references, 100 000 by default (`document too large`) — `@always` can repeat shared nodes
+  exponentially.
+- A frame given as a URL goes through the loader like any document, under the same URL policy;
+  its relative `@context` resolves against the frame's URL.
 - Without a top-level `@graph` in the frame, all graphs are merged before matching; with it,
   only the default graph is framed.
 - `FrameOptions(omitGraph: false)` always returns `@graph`; `pruneBlankNodeIdentifiers`
   (default true) drops blank node identifiers used once; `@null` defaults become `null`.
 - Subjects are visited in code-point order of their identifiers, so the output is
   deterministic (the specification's `ordered`; there is no option to turn it off).
-- Errors: `invalid frame` (not one object, a blank node or relative `@id`/`@type`),
+- Errors: `invalid frame` (not one object, an `@id`/`@type` that is a blank node or still relative
+  after resolving against the base),
   `invalid @embed value` (anything but the three 1.1 values; `@last`/`@link` of 1.0 included).
 
 ### Node API
@@ -215,6 +227,9 @@ Every exception extends `Exception\JsonLdException`; `errorCode()` returns an
 `Exception\ErrorCode` and is the contract to branch on. The message is for people: it
 equals the error code unless the processor has details to add (a loader failure, a JSON
 syntax error).
+
+The list of codes is open: a minor release may add cases to `ErrorCode`, so keep a `default`
+arm in a `match` over it.
 
 | Exception | Error codes |
 |---|---|

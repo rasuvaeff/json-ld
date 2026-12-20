@@ -307,13 +307,17 @@ final class ExpansionRun
                 continue;
             }
 
-            if ($this->frameExpansion && in_array($key, self::FRAMING_KEYWORDS, strict: true)) {
-                $result[$key] = $key === '@default' ? $this->expandDefault($context, $value) : $value;
+            $expandedProperty = $this->processor->expandIri($context, $key, vocab: true);
+
+            if ($this->frameExpansion && in_array($expandedProperty, self::FRAMING_KEYWORDS, strict: true)) {
+                if (array_key_exists($expandedProperty, $result)) {
+                    throw new InvalidInputException(ErrorCode::CollidingKeywords);
+                }
+
+                $result[$expandedProperty] = $expandedProperty === '@default' ? $this->expandDefault($context, $value) : $value;
 
                 continue;
             }
-
-            $expandedProperty = $this->processor->expandIri($context, $key, vocab: true);
 
             if ($expandedProperty === null
                 || (!str_contains($expandedProperty, ':') && !Keywords::isKeyword($expandedProperty))
@@ -620,8 +624,8 @@ final class ExpansionRun
     }
 
     /**
-     * `@default` of a frame: the value an absent property gets; `@null`
-     * stays the literal keyword so that framing can turn it into `null`.
+     * `@default` of a frame: the values an absent property gets; a `@null`
+     * among them stays the bare keyword so that framing can turn it into `null`.
      *
      * @param JsonValue $value
      *
@@ -629,13 +633,20 @@ final class ExpansionRun
      */
     private function expandDefault(ActiveContext $context, mixed $value): array
     {
-        if ($value === '@null') {
-            return ['@null'];
+        $plain = new self($this->processor, $this->baseUrl, $this->maxDepth);
+        $defaults = [];
+
+        foreach (self::asList($value) as $default) {
+            if ($default === '@null') {
+                $defaults[] = $default;
+
+                continue;
+            }
+
+            array_push($defaults, ...self::asList(self::strip($plain->expand($context, '@default', self::strip($default)))));
         }
 
-        $plain = new self($this->processor, $this->baseUrl, $this->maxDepth);
-
-        return self::asList(self::strip($plain->expand($context, '@default', self::strip($value))));
+        return $defaults;
     }
 
     /**
@@ -652,6 +663,10 @@ final class ExpansionRun
 
         foreach (self::asList($value) as $id) {
             if ($this->isMap($id)) {
+                if (!array_key_exists(self::EMPTY, $id)) {
+                    throw new InvalidInputException(ErrorCode::InvalidFrame, '@id in a frame must be an absolute IRI or a wildcard');
+                }
+
                 $ids[] = [self::EMPTY => true];
 
                 continue;
@@ -680,9 +695,10 @@ final class ExpansionRun
             return $value;
         }
 
-        $default = $value['@default'] ?? null;
+        $key = strval(array_key_first($value));
+        $default = $value[$key] ?? null;
 
-        if (array_keys($value) !== ['@default'] || !is_string($default)) {
+        if (count($value) !== 1 || $this->processor->expandIri($context, $key, vocab: true) !== '@default' || !is_string($default)) {
             throw new InvalidInputException(ErrorCode::InvalidTypeValue);
         }
 

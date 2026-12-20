@@ -41,7 +41,10 @@ final readonly class ContextProcessor
 
     private const array CONTAINER_KEYWORDS = ['@graph', '@id', '@index', '@language', '@list', '@set', '@type'];
 
-    public function __construct(private ContextLoaderInterface $loader) {}
+    /**
+     * @param list<string> $extraKeywords further keywords a term may alias: the framing keywords, in a frame
+     */
+    public function __construct(private ContextLoaderInterface $loader, private array $extraKeywords = []) {}
 
     /**
      * Processes a local context against an active context.
@@ -140,7 +143,7 @@ final readonly class ContextProcessor
         bool $documentRelative = false,
         ?DefinitionScope $scope = null,
     ): ?string {
-        if ($value === null || Keywords::isKeyword($value)) {
+        if ($value === null || $this->isKeyword($value)) {
             return $value;
         }
 
@@ -514,7 +517,7 @@ final readonly class ContextProcessor
                     throw new InvalidContextException(ErrorCode::InvalidIriMapping);
                 }
 
-                if (!Keywords::isKeyword($id) && Syntax::looksLikeKeyword($id)) {
+                if (!$this->isKeyword($id) && Syntax::looksLikeKeyword($id)) {
                     $scope->defined[$term] = true;
 
                     return;
@@ -523,7 +526,7 @@ final readonly class ContextProcessor
                 $iri = $this->expandIri($active, $id, vocab: true, scope: $scope);
 
                 if ($iri === null
-                    || (!Keywords::isKeyword($iri) && !Syntax::isAbsoluteIri($iri) && !Syntax::isBlankNode($iri))
+                    || (!$this->isKeyword($iri) && !Syntax::isAbsoluteIri($iri) && !Syntax::isBlankNode($iri))
                 ) {
                     throw new InvalidContextException(ErrorCode::InvalidIriMapping);
                 }
@@ -677,7 +680,7 @@ final readonly class ContextProcessor
 
             $prefix = $value['@prefix'];
 
-            if ($prefix && $iri !== null && Keywords::isKeyword($iri)) {
+            if ($prefix && $iri !== null && $this->isKeyword($iri)) {
                 throw new InvalidContextException(ErrorCode::InvalidTermDefinition);
             }
         }
@@ -790,6 +793,11 @@ final readonly class ContextProcessor
                 $exception,
             );
         }
+    }
+
+    private function isKeyword(string $value): bool
+    {
+        return Keywords::isKeyword($value) || in_array($value, $this->extraKeywords, strict: true);
     }
 
     /**

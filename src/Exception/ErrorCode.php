@@ -76,10 +76,13 @@ enum ErrorCode: string
 
     // Processor-specific codes, not defined by the W3C JSON-LD 1.1 API.
 
-    /** The document is nested deeper than {@see \Rasuvaeff\JsonLd\ProcessingOptions::$maxDepth}. */
+    /** The document, or the embedding of nodes while framing, is deeper than {@see \Rasuvaeff\JsonLd\ProcessingOptions::$maxDepth}. */
     case DocumentTooDeep = 'document nested too deeply';
 
-    /** An inline JSON string is longer than {@see \Rasuvaeff\JsonLd\ProcessingOptions::$maxBytes}. */
+    /**
+     * An inline JSON string is longer than {@see \Rasuvaeff\JsonLd\ProcessingOptions::$maxBytes}, or a framed
+     * output holds more nodes than {@see \Rasuvaeff\JsonLd\FrameOptions::$maxNodes}.
+     */
     case DocumentTooLarge = 'document too large';
 
     /** An N-Quads document does not follow the RDF 1.1 N-Quads grammar. */

@@ -75,6 +75,14 @@ make release-check
   through frame expansion (`DocumentExpansion::run(frameExpansion: true)`) and matching
   (`FrameMatcher::isWildcard`). PHP-array frames write `{}` as `new \stdClass()`. A frame loaded
   through a loader arrives already decoded and has lost the difference.
+- Framing follows the specification text where `jsonld.js` differs: `@id: []` matches nothing, node
+  patterns recurse into the referenced node, a match-none property excludes the node whatever the
+  key order, `@embed: @once` is tracked across `@reverse`. `@null` defaults travel as a random
+  marker (`Framer`), never as the string `@null`, which a document may contain.
+- `FramingRun` is bounded by `maxDepth` (embedding depth) and `FrameOptions::$maxNodes` (a ladder of
+  shared nodes under `@always` is exponential without being deep). Keep both.
+- `ErrorCode` is an open enum: new cases ship in minors. roave reports them as breaks, so
+  `.roave-backward-compatibility-check.xml` ignores exactly `ADDED: Case …ErrorCode::`; do not widen it.
 - Framing visits subjects in code-point order (spec `ordered`); there is no `ordered` option.
   `W3cExpandTest::canonical` sorts arrays, so ordering is pinned by `FramingDetailsTest`, not by
   the W3C harness.

@@ -68,17 +68,33 @@ final class Json
 
     /**
      * Turns decoded objects into maps; an empty object (also inside a frame
-     * given as PHP arrays) becomes the {@see ExpansionRun::EMPTY} marker.
+     * given as PHP arrays) becomes the {@see ExpansionRun::EMPTY} marker,
+     * except inside a `@context`, where `{}` has no framing meaning.
      */
-    public static function markEmptyObjects(mixed $value): mixed
+    public static function markEmptyObjects(mixed $value, bool $mark = true): mixed
     {
         if ($value instanceof \stdClass) {
             $value = get_object_vars($value);
 
-            return $value === [] ? [ExpansionRun::EMPTY => true] : array_map(self::markEmptyObjects(...), $value);
+            if ($value === []) {
+                return $mark ? [ExpansionRun::EMPTY => true] : [];
+            }
         }
 
-        return is_array($value) ? array_map(self::markEmptyObjects(...), $value) : $value;
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        $result = [];
+
+        /** @var JsonValue $item */
+        foreach ($value as $key => $item) {
+            /** @var JsonValue $marked */
+            $marked = self::markEmptyObjects($item, $mark && $key !== Keywords::CONTEXT);
+            $result[$key] = $marked;
+        }
+
+        return $result;
     }
 
     /**

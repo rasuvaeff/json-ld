@@ -57,12 +57,13 @@ final readonly class Compactor
      * @param list<mixed> $expanded
      * @param string|array<mixed>|null $context
      * @param bool $graph the top level is always a `@graph` array, even for one node (framing without `omitGraph`)
+     * @param string|null $contextUrl where the context was found, when not in the document of the options
      *
      * @return array<string, mixed>
      *
      * @throws JsonLdException
      */
-    public static function compactExpanded(array $expanded, string|array|null $context, ProcessingOptions $options, bool $graph = false): array
+    public static function compactExpanded(array $expanded, string|array|null $context, ProcessingOptions $options, bool $graph = false, ?string $contextUrl = null): array
     {
         if (is_string($context)) {
             $trimmed = ltrim($context);
@@ -79,7 +80,7 @@ final readonly class Compactor
 
         $base = $options->base ?? $options->documentUrl;
         $processor = new ContextProcessor($options->loader);
-        $active = $processor->process(new ActiveContext(base: $base, originalBase: $base), $context, $options->documentUrl ?? $base);
+        $active = $processor->process(new ActiveContext(base: $base, originalBase: $base), $context, $contextUrl ?? $options->documentUrl ?? $base);
         $iris = new IriCompactor($options->compactToRelative);
         $compactor = new self($processor, $iris, new ValueCompactor($iris), $options->compactArrays);
 
