@@ -8,10 +8,10 @@
 [![PHP](https://img.shields.io/packagist/dependency-v/rasuvaeff/json-ld/php)](https://packagist.org/packages/rasuvaeff/json-ld)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE.md)
 
-JSON-LD 1.1 processor for PHP: expansion, flattening, a node API, RDF conversion,
+JSON-LD 1.1 processor for PHP: expansion, compaction, flattening, a node API, RDF conversion,
 N-Quads and W3C RDF Dataset Canonicalization (RDFC-1.0).
 
-This package **reads** JSON-LD: it turns documents into their expanded/flattened form,
+This package **reads** JSON-LD: it turns documents into their expanded/compacted/flattened form,
 a graph of nodes or RDF. It is not a schema.org markup emitter — to write
 `<script type="application/ld+json">` for your pages use
 [rasuvaeff/yii3-seo](https://github.com/rasuvaeff/yii3-seo).
@@ -20,13 +20,14 @@ a graph of nodes or RDF. It is not a schema.org markup emitter — to write
 
 ## Scope
 
-| Supported (the 1.0 contract) | Not implemented |
+| Supported | Not implemented |
 |---|---|
-| Expansion, flattening, the node API (`Graph\Document`) | Compaction |
-| `toRdf` / `fromRdf`, N-Quads | Framing |
-| RDF Dataset Canonicalization RDFC-1.0 (`Rdf\Canonicalizer`) | JSON-LD 1.0 processing mode |
+| Expansion, flattening, the node API (`Graph\Document`) | Framing |
+| Compaction (`JsonLd::compact`, since 1.1) | JSON-LD 1.0 processing mode |
+| `toRdf` / `fromRdf`, N-Quads | |
+| RDF Dataset Canonicalization RDFC-1.0 (`Rdf\Canonicalizer`) | |
 
-Compaction and framing are out of scope for 1.0.
+Framing is planned for a later release.
 
 ## Requirements
 
@@ -53,6 +54,7 @@ $options = new ProcessingOptions(
 );
 
 $expanded = JsonLd::expand($document, $options);   // list of node/value objects
+$compact  = JsonLd::compact($document, ['@vocab' => 'https://schema.org/'], $options); // shortened by a context
 $flat     = JsonLd::flatten($document, $options);  // nodes keyed by @id, blank nodes relabeled _:b0, _:b1, ...
 $graph    = JsonLd::document($document, $options)->defaultGraph();
 $dataset  = JsonLd::toRdf($document, $options);    // Dataset of quads
@@ -68,8 +70,8 @@ is decoded, any other string is a document URL handed to the loader.
 
 | Class | Purpose |
 |---|---|
-| `JsonLd` | Facade: `expand`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
-| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (default 512), `maxBytes` (default no limit) |
+| `JsonLd` | Facade: `expand`, `compact`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
+| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (default 512), `maxBytes` (default no limit), `compactArrays` (default true), `compactToRelative` (default true) |
 | `RdfDirection` | `rdfDirection` of `toRdf`/`fromRdf`: `I18nDatatype`, `CompoundLiteral` |
 | `Expander`, `Flattener` | The algorithms behind the facade |
 | `Iri` | RFC 3986 parsing and relative reference resolution |
@@ -82,6 +84,31 @@ is decoded, any other string is a document URL handed to the loader.
 | `Rdf\Vocabulary` | IRIs of the RDF/XSD terms (`RDF_TYPE`, `XSD_STRING`, `RDF_LANGSTRING`, ...) |
 | `Rdf\Canonicalizer`, `CanonicalForm`, `HashAlgorithm` | RDFC-1.0 (below) |
 | `Exception\JsonLdException`, `ErrorCode` | Errors (below) |
+
+### Compaction
+
+`JsonLd::compact($input, $context, $options)` expands the input, then shortens it with the
+terms, compact IRIs, `@vocab`, keyword aliases and containers (`@list`, `@set`,
+`@language`, `@index`, `@id`, `@type`, `@graph`, `@nest`) of the context, as the W3C
+JSON-LD 1.1 API `compact()` does. Scoped contexts, `@reverse`, `@included` and
+property-valued indexes are supported.
+
+```php
+$compact = JsonLd::compact(
+    ['@id' => 'https://example.com/a', 'https://schema.org/name' => 'Alice'],
+    ['@vocab' => 'https://schema.org/'],
+);
+// ['@context' => ['@vocab' => 'https://schema.org/'], '@id' => 'https://example.com/a', 'name' => 'Alice']
+```
+
+- `$context` is a decoded context, a map with an `@context` entry, an inline JSON string,
+  or a URL that goes through the loader (no implicit I/O); `null` compacts without terms.
+- The result starts with `@context` unless the context is empty; several top-level nodes
+  become an `@graph` array.
+- `ProcessingOptions(compactArrays: false)` keeps single values in arrays;
+  `compactToRelative: false` keeps document-relative IRIs absolute instead of making them
+  relative to the base IRI.
+- `expand(compact(x))` equals `expand(x)` — compaction never changes the data.
 
 ### Node API
 
@@ -214,9 +241,10 @@ The package ships an agent skill: [`resources/skills/rasuvaeff-json-ld/SKILL.md`
 
 ## Conformance
 
-- The W3C JSON-LD API test suite (expand, flatten, toRdf, fromRdf) is vendored under
+- The W3C JSON-LD API test suite (expand, compact, flatten, toRdf, fromRdf) is vendored under
   `tests/fixtures/w3c` and run in full, except tests of the 1.0 processing mode and one
-  compaction-dependent case. The test data belongs to the W3C and is used under the
+  flatten case that needs compaction inside `flatten()`. Compaction passes 234 of 234
+  JSON-LD 1.1 cases; the 13 cases of the 1.0 processing mode are listed in `W3cCompactTest`. The test data belongs to the W3C and is used under the
   [W3C Test Suite License and 3-clause BSD License](tests/fixtures/w3c/LICENSE.md)
   (Copyright W3C and the JSON-LD Working Group).
 - The W3C RDF Dataset Canonicalization test suite is vendored under

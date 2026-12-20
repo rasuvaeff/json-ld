@@ -25,6 +25,8 @@ final readonly class W3cManifest
      *     expandContext: mixed,
      *     processingMode: ?string,
      *     option: array<string, mixed>,
+     *     id: string,
+     *     context: mixed,
      * }>
      */
     public function cases(string $suite): iterable
@@ -73,6 +75,8 @@ final readonly class W3cManifest
                 'processingMode' => $processingMode,
                 'syntaxOnly' => $syntaxOnly,
                 'option' => $option,
+                'id' => (string) $case['@id'],
+                'context' => isset($case['context']) ? $this->load((string) $case['context']) : null,
             ];
         }
     }

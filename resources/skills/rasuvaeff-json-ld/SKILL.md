@@ -17,10 +17,10 @@ description: >-
 
 # rasuvaeff/json-ld
 
-JSON-LD 1.1 processor: expansion, flattening, node API, RDF (N-Quads).
+JSON-LD 1.1 processor: expansion, compaction, flattening, node API, RDF (N-Quads).
 Namespace `Rasuvaeff\JsonLd\`. Passes the W3C JSON-LD API test suite for
-expand, flatten, toRdf and fromRdf, and the W3C RDFC-1.0 suite (compaction,
-framing and JSON-LD 1.0 processing mode are not implemented). It reads
+expand, compact, flatten, toRdf and fromRdf, and the W3C RDFC-1.0 suite (framing
+and JSON-LD 1.0 processing mode are not implemented). It reads
 JSON-LD; emitting schema.org markup is rasuvaeff/yii3-seo's job.
 
 ## Safety rules — verify these on every change
@@ -28,6 +28,8 @@ JSON-LD; emitting schema.org markup is rasuvaeff/yii3-seo's job.
 1. **No implicit I/O.** `JsonLd::expand()` never fetches anything by itself.
    A remote `@context` URL, `@import` or a string document reference goes only
    through the `ContextLoaderInterface` passed in `ProcessingOptions(loader: …)`.
+   The same holds for `JsonLd::compact()`: a `$context` string that is not inline
+   JSON is a reference resolved by that loader.
    The default `InlineContextLoader` refuses every URL, and a document that
    references a remote context then fails with `loading remote context failed`.
    Whatever a loader throws reaches the caller as `DocumentLoadingException`

@@ -80,7 +80,7 @@ final readonly class ContextProcessor
 
         foreach ($items as $context) {
             if ($context === null) {
-                if (!$overrideProtected && $activeContext->hasProtectedTerms()) {
+                if (!$overrideProtected && $result->hasProtectedTerms()) {
                     throw new InvalidContextException(ErrorCode::InvalidContextNullification);
                 }
 

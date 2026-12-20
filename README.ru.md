@@ -21,13 +21,14 @@
 
 ## Объём
 
-| Поддержано (контракт 1.0) | Не реализовано |
+| Поддержано | Не реализовано |
 |---|---|
-| Expand, flatten, Node API (`Graph\Document`) | Compaction |
-| `toRdf` / `fromRdf`, N-Quads | Framing |
-| Каноникализация RDFC-1.0 (`Rdf\Canonicalizer`) | Режим обработки JSON-LD 1.0 |
+| Expand, flatten, Node API (`Graph\Document`) | Framing |
+| Compaction (`JsonLd::compact`, с 1.1) | Режим обработки JSON-LD 1.0 |
+| `toRdf` / `fromRdf`, N-Quads | |
+| Каноникализация RDFC-1.0 (`Rdf\Canonicalizer`) | |
 
-Compaction и framing в 1.0 не входят.
+Framing запланирован на следующий релиз.
 
 ## Требования
 
@@ -54,6 +55,7 @@ $options = new ProcessingOptions(
 );
 
 $expanded = JsonLd::expand($document, $options);   // список node/value-объектов
+$compact  = JsonLd::compact($document, ['@vocab' => 'https://schema.org/'], $options); // сокращение по контексту
 $flat     = JsonLd::flatten($document, $options);  // узлы по @id, blank-узлы _:b0, _:b1, ...
 $graph    = JsonLd::document($document, $options)->defaultGraph();
 $dataset  = JsonLd::toRdf($document, $options);    // Dataset из квадов
@@ -69,8 +71,8 @@ $hash     = $dataset->canonicalHash();             // SHA-256 каноничес
 
 | Класс | Назначение |
 |---|---|
-| `JsonLd` | Фасад: `expand`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
-| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (по умолчанию 512), `maxBytes` (по умолчанию без лимита) |
+| `JsonLd` | Фасад: `expand`, `compact`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
+| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (по умолчанию 512), `maxBytes` (по умолчанию без лимита), `compactArrays` (по умолчанию true), `compactToRelative` (по умолчанию true) |
 | `RdfDirection` | `rdfDirection` для `toRdf`/`fromRdf`: `I18nDatatype`, `CompoundLiteral` |
 | `Expander`, `Flattener` | Алгоритмы за фасадом |
 | `Iri` | Разбор по RFC 3986 и разрешение относительных ссылок |
@@ -83,6 +85,30 @@ $hash     = $dataset->canonicalHash();             // SHA-256 каноничес
 | `Rdf\Vocabulary` | IRI терминов RDF/XSD (`RDF_TYPE`, `XSD_STRING`, `RDF_LANGSTRING`, ...) |
 | `Rdf\Canonicalizer`, `CanonicalForm`, `HashAlgorithm` | RDFC-1.0 (ниже) |
 | `Exception\JsonLdException`, `ErrorCode` | Ошибки (ниже) |
+
+### Compaction
+
+`JsonLd::compact($input, $context, $options)` раскрывает документ, затем сокращает его
+терминами, compact IRI, `@vocab`, алиасами ключевых слов и контейнерами (`@list`, `@set`,
+`@language`, `@index`, `@id`, `@type`, `@graph`, `@nest`) контекста — как `compact()`
+из W3C JSON-LD 1.1 API. Поддержаны scoped-контексты, `@reverse`, `@included` и
+property-valued индексы.
+
+```php
+$compact = JsonLd::compact(
+    ['@id' => 'https://example.com/a', 'https://schema.org/name' => 'Alice'],
+    ['@vocab' => 'https://schema.org/'],
+);
+// ['@context' => ['@vocab' => 'https://schema.org/'], '@id' => 'https://example.com/a', 'name' => 'Alice']
+```
+
+- `$context` — декодированный контекст, карта с ключом `@context`, inline JSON-строка
+  или URL, который идёт через загрузчик (без неявного I/O); `null` — сокращение без терминов.
+- Результат начинается с `@context`, если контекст не пуст; несколько узлов верхнего
+  уровня собираются в массив `@graph`.
+- `ProcessingOptions(compactArrays: false)` оставляет одиночные значения в массивах;
+  `compactToRelative: false` не делает document-relative IRI относительными к базовому IRI.
+- `expand(compact(x))` равно `expand(x)` — compaction не меняет данные.
 
 ### Node API
 
@@ -216,9 +242,10 @@ failed` для контекста, `loading document failed` для самого
 
 ## Соответствие спецификации
 
-- Тестовый набор W3C JSON-LD API (expand, flatten, toRdf, fromRdf) лежит в
+- Тестовый набор W3C JSON-LD API (expand, compact, flatten, toRdf, fromRdf) лежит в
   `tests/fixtures/w3c` и проходит целиком, кроме тестов режима обработки 1.0 и одного
-  случая, которому нужна compaction. Тестовые данные принадлежат W3C и используются по
+  случая flatten, которому нужна compaction внутри `flatten()`. Compaction проходит 234 из 234
+  случаев JSON-LD 1.1; 13 случаев режима 1.0 перечислены в `W3cCompactTest`. Тестовые данные принадлежат W3C и используются по
   [лицензии W3C Test Suite и 3-clause BSD](tests/fixtures/w3c/LICENSE.md)
   (Copyright W3C and the JSON-LD Working Group).
 - Тестовый набор W3C RDF Dataset Canonicalization лежит в `tests/fixtures/rdf-canon` и
