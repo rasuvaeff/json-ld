@@ -11,7 +11,6 @@ use Rasuvaeff\JsonLd\Context\ActiveContext;
 use Rasuvaeff\JsonLd\Context\ContextProcessor;
 use Rasuvaeff\JsonLd\Exception\ErrorCode;
 use Rasuvaeff\JsonLd\Exception\InvalidContextException;
-use Rasuvaeff\JsonLd\Exception\InvalidInputException;
 use Rasuvaeff\JsonLd\Exception\JsonLdException;
 
 /**
@@ -19,22 +18,22 @@ use Rasuvaeff\JsonLd\Exception\JsonLdException;
  * an expanded document with the terms, compact IRIs and containers of a
  * context.
  *
+ * Recursion follows the expanded document, whose depth the expansion already
+ * limits with `ProcessingOptions::$maxDepth`.
+ *
  * @internal
  *
  * @psalm-import-type JsonValue from \Rasuvaeff\JsonLd\Json
  */
-final class Compactor
+final readonly class Compactor
 {
     private const array CONTAINER_KEYWORDS = [Keywords::LANGUAGE, Keywords::INDEX, Keywords::ID, Keywords::TYPE];
 
-    private int $depth = 0;
-
     private function __construct(
-        private readonly ContextProcessor $processor,
-        private readonly IriCompactor $iris,
-        private readonly ValueCompactor $values,
-        private readonly bool $compactArrays,
-        private readonly int $maxDepth,
+        private ContextProcessor $processor,
+        private IriCompactor $iris,
+        private ValueCompactor $values,
+        private bool $compactArrays,
     ) {}
 
     /**
@@ -67,7 +66,7 @@ final class Compactor
         $processor = new ContextProcessor($options->loader);
         $active = $processor->process(new ActiveContext(base: $base, originalBase: $base), $context, $options->documentUrl ?? $base);
         $iris = new IriCompactor($options->compactToRelative);
-        $compactor = new self($processor, $iris, new ValueCompactor($iris), $options->compactArrays, $options->maxDepth);
+        $compactor = new self($processor, $iris, new ValueCompactor($iris), $options->compactArrays);
 
         $compacted = $compactor->compact($active, null, $expanded);
 
@@ -97,17 +96,9 @@ final class Compactor
             return $scalar;
         }
 
-        if (++$this->depth > $this->maxDepth) {
-            throw new InvalidInputException(ErrorCode::DocumentTooDeep);
-        }
-
-        try {
-            return array_is_list($element) && $element !== []
-                ? $this->compactList($context, $activeProperty, $element)
-                : $this->compactMap($context, $activeProperty, $element);
-        } finally {
-            $this->depth--;
-        }
+        return array_is_list($element) && $element !== []
+            ? $this->compactList($context, $activeProperty, $element)
+            : $this->compactMap($context, $activeProperty, $element);
     }
 
     /**

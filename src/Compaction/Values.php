@@ -15,14 +15,6 @@ use Rasuvaeff\JsonLd\Keywords;
  */
 final class Values
 {
-    /**
-     * @psalm-assert-if-true array<array-key, mixed> $value
-     */
-    public static function isMap(mixed $value): bool
-    {
-        return is_array($value) && ($value === [] || !array_is_list($value));
-    }
-
     public static function isGraphObject(mixed $value): bool
     {
         if (!is_array($value) || !array_key_exists(Keywords::GRAPH, $value)) {
@@ -32,9 +24,12 @@ final class Values
         return array_diff(array_keys($value), [Keywords::GRAPH, Keywords::ID, Keywords::INDEX]) === [];
     }
 
-    public static function isSimpleGraphObject(mixed $value): bool
+    /**
+     * @param array<array-key, mixed> $value
+     */
+    public static function isSimpleGraphObject(array $value): bool
     {
-        return self::isGraphObject($value) && is_array($value) && !array_key_exists(Keywords::ID, $value);
+        return self::isGraphObject($value) && !array_key_exists(Keywords::ID, $value);
     }
 
     public static function isListObject(mixed $value): bool
