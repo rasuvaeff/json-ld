@@ -483,7 +483,11 @@ final readonly class FromRdf
             }
 
             return json_decode($lexical, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
+        } catch (JsonException $exception) {
+            if ($exception->getCode() === JSON_ERROR_INVALID_PROPERTY_NAME) {
+                throw new DataLossException(Json::UNREADABLE_KEY);
+            }
+
             throw new InvalidInputException(ErrorCode::InvalidJsonLiteral);
         }
     }

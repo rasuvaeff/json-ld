@@ -20,6 +20,9 @@ use Rasuvaeff\JsonLd\Exception\InvalidJsonException;
  */
 final class Json
 {
+    /** `associative: false` refuses such a key, so {@see self::objectReadAsList()} has nothing to look at. */
+    public const string UNREADABLE_KEY = 'an object key that starts with U+0000 hides what PHP arrays would lose';
+
     /**
      * Decodes a JSON document that must be an object or an array at the top
      * level, as required for JSON-LD documents and contexts.

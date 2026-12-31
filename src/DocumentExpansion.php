@@ -135,7 +135,12 @@ final class DocumentExpansion
      */
     private static function assertObjectsSurvive(string $json, ProcessingOptions $options): void
     {
-        $pointer = Json::objectReadAsList(json_decode($json, associative: false, depth: $options->maxDepth + 1));
+        try {
+            $pointer = Json::objectReadAsList(json_decode($json, associative: false, depth: $options->maxDepth + 1, flags: JSON_THROW_ON_ERROR));
+        } catch (\JsonException) {
+            // the string has been decoded into arrays already, so only a key PHP objects refuse is left
+            throw new DataLossException(Json::UNREADABLE_KEY, '');
+        }
 
         if ($pointer !== null && ($pointer !== '' || preg_match('~^\s*\{\s*\}\s*\z~', $json) !== 1)) {
             throw new DataLossException('an object that PHP arrays cannot tell from a list', $pointer);

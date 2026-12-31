@@ -87,6 +87,7 @@ final class SafeModeTest
         yield 'after an index map' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@index"}}, "p": {"a": 1}, "b": 1}', '"b" does not expand to an IRI', '/b'];
         yield 'empty object' => ['{"http://e/p": [1, {}]}', 'an object that PHP arrays cannot tell from a list', '/http:~1~1e~1p/1'];
         yield 'object with list keys' => ['{"http://e/p": {"@type": "@json", "@value": {"0": "a", "1": "b"}}}', 'an object that PHP arrays cannot tell from a list', '/http:~1~1e~1p/@value'];
+        yield 'empty object beside a key PHP objects refuse' => ['{"http://e/p": {"@type": "@json", "@value": {"\u0000a": 1, "b": {}}}}', 'an object key that starts with U+0000 hides what PHP arrays would lose', ''];
         yield 'document with list keys' => ['{"0": {"http://e/p": 1}}', 'an object that PHP arrays cannot tell from a list', ''];
     }
 
@@ -239,6 +240,7 @@ final class SafeModeTest
         yield 'compound literal in another graph' => [$literal . $direction . "<http://e/a> <http://e/p> _:c <http://e/g> .\n", $literalLoss];
 
         yield 'i18n datatype without a direction' => ["<http://e/s> <http://e/p> \"a\"^^<https://www.w3.org/ns/i18n#en> .\n", 'datatype "https://www.w3.org/ns/i18n#en" names no base direction'];
+        yield 'key PHP objects refuse in a JSON literal' => ["<http://e/s> <http://e/p> \"{\\\"\\\\u0000a\\\":{}}\"^^<rdf:JSON> .\n", 'an object key that starts with U+0000 hides what PHP arrays would lose'];
         yield 'empty object in a JSON literal' => ["<http://e/s> <http://e/p> \"[{}]\"^^<rdf:JSON> .\n", 'an object in a JSON literal that PHP arrays cannot tell from a list'];
     }
 

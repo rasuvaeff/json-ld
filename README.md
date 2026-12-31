@@ -249,6 +249,7 @@ try {
 - **Give the document as a JSON string.** PHP arrays do not tell `{}` from `[]` nor
   `{"0": …}` from `[…]`; safe mode refuses such objects in an inline string, but in PHP arrays
   and in documents from a loader the difference is already gone.
+  An object key that starts with U+0000 is refused as well.
 - What PHP's JSON decoder changes is not seen: the last of duplicate keys wins, an integer
   beyond 64 bits becomes a float. `useNativeTypes` of `fromRdf` rewrites `"01"` to `1`, as asked.
 
