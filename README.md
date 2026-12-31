@@ -71,7 +71,7 @@ is decoded, any other string is a document URL handed to the loader.
 | Class | Purpose |
 |---|---|
 | `JsonLd` | Facade: `expand`, `compact`, `frame`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
-| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (default 512), `maxBytes` (default no limit), `compactArrays` (default true), `compactToRelative` (default true) |
+| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (default 512), `maxBytes` (default no limit), `compactArrays` (default true), `compactToRelative` (default true), `safe` (default false) |
 | `FrameOptions` | Framing defaults: `embed` (default `Embed::Once`), `explicit`, `requireAll`, `omitDefault` (default false), `omitGraph` (default true), `pruneBlankNodeIdentifiers` (default true) |
 | `Embed` | The `@embed` flag: `Always`, `Once`, `Never` |
 | `RdfDirection` | `rdfDirection` of `toRdf`/`fromRdf`: `I18nDatatype`, `CompoundLiteral` |
@@ -221,6 +221,38 @@ the same dataset in another quad order can get another, equally valid canonical 
 `equals()` then returns `false`. Blank node labels never matter, and datasets without
 named graphs were not affected in any of 180 000 generated orderings.
 
+### Safe mode
+
+The algorithms of JSON-LD leave out what they cannot express: a key without a definition in
+the context, a value outside a node, a node or a property whose name is no absolute IRI in
+RDF. A signature or a hash then covers less than the document says. With `safe` that is an
+error instead:
+
+```php
+use Rasuvaeff\JsonLd\Exception\DataLossException;
+use Rasuvaeff\JsonLd\JsonLd;
+use Rasuvaeff\JsonLd\ProcessingOptions;
+
+try {
+    $hash = JsonLd::toRdf($json, new ProcessingOptions(safe: true))->canonicalHash();
+} catch (DataLossException $loss) {
+    $loss->getMessage(); // data loss: "nmae" does not expand to an IRI at "/author/nmae"
+    $loss->pointer;      // "/author/nmae", a JSON Pointer; null when RDF conversion found it
+}
+```
+
+- Off by default; a document that passes gives the same result with and without it. It applies
+  to every operation that takes `ProcessingOptions`; `fromRdf` has its own `safe` argument
+  (list nodes and compound literals that say more than `@list` and `@value` can).
+- `null` and empty lists say nothing and are not reported. `@index` is not part of RDF, so
+  `toRdf` does not report it. Framing selects nodes, and what a frame leaves out is not a loss.
+- **Give the document as a JSON string.** PHP arrays do not tell `{}` from `[]` nor
+  `{"0": …}` from `[…]`; safe mode refuses such objects in an inline string, but in PHP arrays
+  and in documents from a loader the difference is already gone.
+  An object key that starts with U+0000 is refused as well.
+- What PHP's JSON decoder changes is not seen: the last of duplicate keys wins, an integer
+  beyond 64 bits becomes a float. `useNativeTypes` of `fromRdf` rewrites `"01"` to `1`, as asked.
+
 ### Errors
 
 Every exception extends `Exception\JsonLdException`; `errorCode()` returns an
@@ -240,9 +272,10 @@ arm in a `match` over it.
 | `InvalidJsonException` | `loading document failed` (inline JSON that is not JSON or not an object/array) |
 | `InvalidNQuadsException` | `invalid N-Quads` |
 | `CanonicalizationLimitException` | `canonicalization limit exceeded` |
+| `DataLossException` | `data loss` |
 
-Four cases are this processor's own: `document nested too deeply`, `document too large`,
-`invalid N-Quads`, `canonicalization limit exceeded`. `recursive context inclusion` is a
+Five cases are this processor's own: `document nested too deeply`, `document too large`,
+`invalid N-Quads`, `canonicalization limit exceeded`, `data loss`. `recursive context inclusion` is a
 JSON-LD 1.0 code the W3C test suite still expects; every other case is a W3C JSON-LD 1.1
 API error code.
 
@@ -266,6 +299,8 @@ as its previous one.
   JSON string before it is decoded (`document too large`); `maxDepth` (default 512) caps
   nesting both when the string is decoded and during expansion
   (`document nested too deeply`). Remote context chains stop at 64 (`context overflow`).
+- **Signing and hashing.** Turn on `ProcessingOptions(safe: true)`, or a key the context does
+  not know is left out of what is signed (see [Safe mode](#safe-mode)).
 - **RDFC-1.0** is bounded by the work factor (see above).
 
 ## Examples
@@ -281,6 +316,7 @@ Runnable scripts (no network) in [examples/](examples/):
 | [`flatten_node_api.php`](examples/flatten_node_api.php) | `flatten`, the node API, embedded nodes, language-tagged values |
 | [`rdf.php`](examples/rdf.php) | `toRdf`, N-Quads, `fromRdf` round trip |
 | [`canonicalize.php`](examples/canonicalize.php) | RDFC-1.0: canonical N-Quads, hashes, issued labels, the poison-graph limit |
+| [`safe_mode.php`](examples/safe_mode.php) | `safe`: a misspelled key and a relative IRI refused before hashing |
 | [`html_script.php`](examples/html_script.php) | extracting `application/ld+json` blocks from a page |
 
 Examples are expected to execute without fatal errors and stay aligned with the

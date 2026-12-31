@@ -43,7 +43,7 @@ use Rasuvaeff\JsonLd\JsonLd;
 use Rasuvaeff\JsonLd\ProcessingOptions;
 use Rasuvaeff\JsonLd\RdfDirection;
 
-// constructor order: base, documentUrl, expandContext, loader, maxDepth, maxBytes, compactArrays, compactToRelative
+// constructor order: base, documentUrl, expandContext, loader, maxDepth, maxBytes, compactArrays, compactToRelative, safe
 $o = new ProcessingOptions(
     base: 'https://example.com/',
     documentUrl: null,
@@ -53,6 +53,7 @@ $o = new ProcessingOptions(
     maxBytes: null,     // length cap for inline JSON strings (document too large); null = no limit
     compactArrays: true,      // compaction: single values out of arrays unless the term has @set/@list
     compactToRelative: true,  // compaction: document-relative IRIs relative to the base IRI
+    safe: false,              // true: silently dropped data is a DataLossException; use before signing or hashing
 );
 
 JsonLd::expand(array|string $input, ?ProcessingOptions $o = null): list<mixed>;
@@ -132,5 +133,8 @@ Exceptions (all extend `Exception\JsonLdException`, `errorCode(): Exception\Erro
 `ErrorCode` holds the W3C JSON-LD 1.1 API codes, `recursive context inclusion`, the framing
 codes `invalid frame` and `invalid @embed value`, and four
 processor codes: `document nested too deeply`, `document too large`, `invalid N-Quads`,
-`canonicalization limit exceeded`.
+`canonicalization limit exceeded`, `data loss`.
+`DataLossException` (`data loss`, only with `ProcessingOptions(safe: true)` or `JsonLd::fromRdf(…, safe: true)`) has
+`?string $pointer`: a JSON Pointer to the dropped data, null when RDF conversion found it. `null`, empty lists
+and (in RDF) `@index` are not losses. Pass an inline JSON string: in PHP arrays `{}` is already `[]`.
 Constructor: `new DocumentLoadingException(ErrorCode::LoadingDocumentFailed, ?string $message = null, ?Throwable $previous = null)`.

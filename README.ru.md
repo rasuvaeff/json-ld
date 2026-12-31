@@ -72,7 +72,7 @@ $hash     = $dataset->canonicalHash();             // SHA-256 каноничес
 | Класс | Назначение |
 |---|---|
 | `JsonLd` | Фасад: `expand`, `compact`, `frame`, `flatten`, `document`, `toRdf`, `fromRdf`, `serializeNQuads`, `parseNQuads` |
-| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (по умолчанию 512), `maxBytes` (по умолчанию без лимита), `compactArrays` (по умолчанию true), `compactToRelative` (по умолчанию true) |
+| `ProcessingOptions` | `base`, `documentUrl`, `expandContext`, `loader`, `maxDepth` (по умолчанию 512), `maxBytes` (по умолчанию без лимита), `compactArrays` (по умолчанию true), `compactToRelative` (по умолчанию true), `safe` (по умолчанию false) |
 | `FrameOptions` | Умолчания framing: `embed` (по умолчанию `Embed::Once`), `explicit`, `requireAll`, `omitDefault` (по умолчанию false), `omitGraph` (по умолчанию true), `pruneBlankNodeIdentifiers` (по умолчанию true) |
 | `Embed` | Флаг `@embed`: `Always`, `Once`, `Never` |
 | `RdfDirection` | `rdfDirection` для `toRdf`/`fromRdf`: `I18nDatatype`, `CompoundLiteral` |
@@ -223,6 +223,39 @@ $form->hash();                 // дайджест тем же алгоритм�
 `false`. Метки blank-узлов на результат не влияют; на датасетах без именованных графов
 эффекта не было ни в одном из 180 000 сгенерированных порядков.
 
+### Безопасный режим
+
+Алгоритмы JSON-LD молча пропускают то, что не могут выразить: ключ без определения в
+контексте, значение вне узла, узел или свойство, имя которых не абсолютный IRI, при переводе
+в RDF. Подпись или хеш тогда покрывают меньше, чем сказано в документе. С опцией `safe` это
+ошибка:
+
+```php
+use Rasuvaeff\JsonLd\Exception\DataLossException;
+use Rasuvaeff\JsonLd\JsonLd;
+use Rasuvaeff\JsonLd\ProcessingOptions;
+
+try {
+    $hash = JsonLd::toRdf($json, new ProcessingOptions(safe: true))->canonicalHash();
+} catch (DataLossException $loss) {
+    $loss->getMessage(); // data loss: "nmae" does not expand to an IRI at "/author/nmae"
+    $loss->pointer;      // "/author/nmae", JSON Pointer; null, если потерю нашёл перевод в RDF
+}
+```
+
+- По умолчанию выключен; документ, который проходит, даёт одинаковый результат с опцией и без
+  неё. Действует во всех операциях с `ProcessingOptions`; у `fromRdf` свой аргумент `safe`
+  (узлы списков и составные литералы, в которых сказано больше, чем вмещают `@list` и `@value`).
+- `null` и пустые списки ничего не сообщают и потерей не считаются. `@index` не входит в RDF,
+  поэтому `toRdf` о нём не сообщает. Фрейминг отбирает узлы: то, что не вошло во фрейм, не потеря.
+- **Передавайте документ строкой JSON.** Массивы PHP не различают `{}` и `[]`, а также
+  `{"0": …}` и `[…]`; в строке безопасный режим такие объекты отклоняет, а в массивах PHP и в
+  документах от загрузчика разницы уже нет.
+  Ключ объекта, который начинается с U+0000, тоже отвергается.
+- Не видно того, что меняет сам декодер JSON в PHP: из повторных ключей остаётся последний,
+  целое больше 64 бит становится дробным. `useNativeTypes` у `fromRdf` превращает `"01"` в `1`,
+  как и просили.
+
 ### Ошибки
 
 Все исключения наследуют `Exception\JsonLdException`; `errorCode()` возвращает
@@ -242,9 +275,10 @@ $form->hash();                 // дайджест тем же алгоритм�
 | `InvalidJsonException` | `loading document failed` (inline JSON, который не JSON или не объект/массив) |
 | `InvalidNQuadsException` | `invalid N-Quads` |
 | `CanonicalizationLimitException` | `canonicalization limit exceeded` |
+| `DataLossException` | `data loss` |
 
-Четыре кода — собственные коды процессора: `document nested too deeply`, `document too large`,
-`invalid N-Quads`, `canonicalization limit exceeded`. `recursive context inclusion` — код
+Пять кодов — собственные коды процессора: `document nested too deeply`, `document too large`,
+`invalid N-Quads`, `canonicalization limit exceeded`, `data loss`. `recursive context inclusion` — код
 JSON-LD 1.0, который всё ещё ожидает тестовый набор W3C; все остальные — коды ошибок
 W3C JSON-LD 1.1 API.
 
@@ -268,6 +302,8 @@ failed` для контекста, `loading document failed` для самого
   ограничивает вложенность и при декодировании строки, и при expand
   (`document nested too deeply`). Цепочка удалённых контекстов обрывается на 64
   (`context overflow`).
+- **Подпись и хеш.** Включайте `ProcessingOptions(safe: true)`, иначе ключ, которого нет в
+  контексте, не попадёт в подписанное (см. [Безопасный режим](#безопасный-режим)).
 - **RDFC-1.0** ограничен work factor (см. выше).
 
 ## Примеры
@@ -283,6 +319,7 @@ failed` для контекста, `loading document failed` для самого
 | [`flatten_node_api.php`](examples/flatten_node_api.php) | `flatten`, Node API, вложенные узлы, значения с языком |
 | [`rdf.php`](examples/rdf.php) | `toRdf`, N-Quads, обратно через `fromRdf` |
 | [`canonicalize.php`](examples/canonicalize.php) | RDFC-1.0: канонические N-Quads, хеши, выданные метки, лимит poison-графов |
+| [`safe_mode.php`](examples/safe_mode.php) | `safe`: опечатка в ключе и относительный IRI отклоняются до хеширования |
 | [`html_script.php`](examples/html_script.php) | извлечение блоков `application/ld+json` со страницы |
 
 Примеры обязаны выполняться без фатальных ошибок и соответствовать

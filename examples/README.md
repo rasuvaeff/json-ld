@@ -10,6 +10,7 @@
 | `flatten_node_api.php` | `flatten()`, the node API, embedded nodes without `@id`, language-tagged values | no |
 | `rdf.php` | `toRdf()`, N-Quads serialization and parsing, `fromRdf()`, dataset equality | no |
 | `canonicalize.php` | RDFC-1.0: canonical N-Quads, hashes, issued labels, the poison-graph limit | no |
+| `safe_mode.php` | `ProcessingOptions(safe: true)`: a misspelled key and a relative IRI refused before hashing | no |
 | `html_script.php` | extracting `application/ld+json` blocks from a page (needs `ext-dom`) | no |
 
 `support.php` and `article.php` are shared helpers (a `MapContextLoader` with the

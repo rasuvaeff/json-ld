@@ -6,6 +6,7 @@ namespace Rasuvaeff\JsonLd;
 
 use Rasuvaeff\JsonLd\Context\ActiveContext;
 use Rasuvaeff\JsonLd\Context\ContextProcessor;
+use Rasuvaeff\JsonLd\Exception\DataLossException;
 use Rasuvaeff\JsonLd\Exception\DocumentLoadingException;
 use Rasuvaeff\JsonLd\Exception\ErrorCode;
 use Rasuvaeff\JsonLd\Exception\JsonLdException;
@@ -38,6 +39,10 @@ final class DocumentExpansion
         $options ??= new ProcessingOptions();
         [$document, $documentUrl] = self::load($input, $options, $frameExpansion);
 
+        if ($options->safe && !$frameExpansion && is_string($input) && in_array(ltrim($input)[0] ?? '', ['{', '['], strict: true)) {
+            self::assertObjectsSurvive($input, $options);
+        }
+
         $base = $options->base ?? $location ?? $documentUrl;
         $baseUrl = $documentUrl ?? $base;
 
@@ -57,7 +62,7 @@ final class DocumentExpansion
         }
 
         /** @var JsonValue $expanded */
-        $expanded = (new ExpansionRun($processor, $location ?? $baseUrl, $options->maxDepth, $frameExpansion))->expand($context, null, $document);
+        $expanded = (new ExpansionRun($processor, $location ?? $baseUrl, $options->maxDepth, $frameExpansion, safe: $options->safe && !$frameExpansion))->expand($context, null, $document);
         if (!$frameExpansion && is_array($expanded) && !array_is_list($expanded)
             && count($expanded) === 1
             && array_key_exists(Keywords::GRAPH, $expanded)
@@ -119,5 +124,26 @@ final class DocumentExpansion
         $document = $frame ? Json::markEmptyObjects($input) : $input;
 
         return [$document, $documentUrl, $location];
+    }
+
+    /**
+     * PHP arrays do not tell `{}` from `[]` nor `{"0": …}` from `[…]`: a blank
+     * node would vanish, the keys of a map would go, a JSON literal would
+     * change. A document that is `{}` as a whole says nothing either way.
+     *
+     * @throws DataLossException
+     */
+    private static function assertObjectsSurvive(string $json, ProcessingOptions $options): void
+    {
+        try {
+            $pointer = Json::objectReadAsList(json_decode($json, associative: false, depth: $options->maxDepth + 1, flags: JSON_THROW_ON_ERROR));
+        } catch (\JsonException) {
+            // the string has been decoded into arrays already, so only a key PHP objects refuse is left
+            throw new DataLossException(Json::UNREADABLE_KEY, '');
+        }
+
+        if ($pointer !== null && ($pointer !== '' || preg_match('~^\s*\{\s*\}\s*\z~', $json) !== 1)) {
+            throw new DataLossException('an object that PHP arrays cannot tell from a list', $pointer);
+        }
     }
 }

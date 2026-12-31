@@ -7,8 +7,10 @@ namespace Rasuvaeff\JsonLd\Rdf;
 use ArrayObject;
 use JsonException;
 use Rasuvaeff\JsonLd\Context\Syntax;
+use Rasuvaeff\JsonLd\Exception\DataLossException;
 use Rasuvaeff\JsonLd\Exception\ErrorCode;
 use Rasuvaeff\JsonLd\Exception\InvalidInputException;
+use Rasuvaeff\JsonLd\Json;
 use Rasuvaeff\JsonLd\Keywords;
 use Rasuvaeff\JsonLd\RdfDirection;
 
@@ -29,11 +31,13 @@ final readonly class FromRdf
 {
     /**
      * @param RdfDirection|null $rdfDirection null keeps i18n datatypes and compound literals as they are
+     * @param bool $safe what would be left out is a {@see DataLossException}
      */
     public function __construct(
         private bool $useNativeTypes = false,
         private bool $useRdfType = false,
         private ?RdfDirection $rdfDirection = null,
+        private bool $safe = false,
     ) {}
 
     /**
@@ -122,9 +126,11 @@ final readonly class FromRdf
             }
         }
 
+        $shared = $this->safe ? $this->sharedNodes($graphMap) : [];
+
         foreach ($graphMap as $name => $graph) {
-            $this->collapseLists($graph, $usages[$name] ?? [], $usageTotals);
-            $this->collapseCompoundLiterals($graph, $usages[$name] ?? [], $compoundSubjects[$name] ?? []);
+            $this->collapseLists($graph, $usages[$name] ?? [], $usageTotals, $shared);
+            $this->collapseCompoundLiterals($graph, $usages[$name] ?? [], $compoundSubjects[$name] ?? [], $shared);
             $graphMap[$name] = $graph;
         }
 
@@ -223,13 +229,47 @@ final readonly class FromRdf
     }
 
     /**
+     * Blank nodes that a list or value object cannot replace, because the
+     * dataset mentions them somewhere else too: in several graphs, as the name
+     * of a graph or as a type.
+     *
+     * @param array<string, array<string, NodeShape>> $graphMap
+     *
+     * @return array<string, true>
+     */
+    private function sharedNodes(array $graphMap): array
+    {
+        $seen = [];
+        $shared = [];
+
+        foreach ($graphMap as $name => $graph) {
+            $shared[$name] = true;
+
+            foreach ($graph as $id => $node) {
+                if (isset($seen[$id])) {
+                    $shared[$id] = true;
+                }
+
+                $seen[$id] = true;
+
+                foreach ($node['types'] as $type) {
+                    $shared[$type] = true;
+                }
+            }
+        }
+
+        return $shared;
+    }
+
+    /**
      * Replaces well-formed rdf:first/rdf:rest chains with list objects.
      *
      * @param array<string, NodeShape> $graph
      * @param array<string, list<Usage>> $usages
      * @param array<string, int> $usageTotals usages of every node across all graphs
+     * @param array<string, true> $shared see {@see self::sharedNodes()}
      */
-    private function collapseLists(array &$graph, array $usages, array $usageTotals): void
+    private function collapseLists(array &$graph, array $usages, array $usageTotals, array $shared): void
     {
         foreach ($usages[Vocabulary::RDF_NIL] ?? [] as $usage) {
             $node = $usage['subject'];
@@ -257,6 +297,10 @@ final readonly class FromRdf
             $head->exchangeArray([Keywords::LIST => $list]);
 
             foreach ($listNodes as $listNodeId) {
+                if ($this->safe && ($graph[$listNodeId]['types'] !== [] || isset($shared[$listNodeId]))) {
+                    throw new DataLossException(sprintf('list node "%s" says more than a list object can', $listNodeId));
+                }
+
                 unset($graph[$listNodeId]);
             }
         }
@@ -287,14 +331,19 @@ final readonly class FromRdf
      * @param array<string, NodeShape> $graph
      * @param array<string, list<Usage>> $usages
      * @param array<string, true> $compoundSubjects
+     * @param array<string, true> $shared see {@see self::sharedNodes()}
      */
-    private function collapseCompoundLiterals(array &$graph, array $usages, array $compoundSubjects): void
+    private function collapseCompoundLiterals(array &$graph, array $usages, array $compoundSubjects, array $shared): void
     {
         foreach (array_keys($compoundSubjects) as $id) {
             $nodeUsages = $usages[$id] ?? [];
 
             if (count($nodeUsages) !== 1 || !isset($graph[$id])) {
                 continue;
+            }
+
+            if ($this->safe && (isset($shared[$id]) || !$this->isPlainCompoundLiteral($graph[$id]))) {
+                throw new DataLossException(sprintf('compound literal "%s" says more than a value object can', $id));
             }
 
             $props = $graph[$id]['props'];
@@ -318,6 +367,31 @@ final readonly class FromRdf
             $nodeUsages[0]['slot']->exchangeArray($literal);
             unset($graph[$id]);
         }
+    }
+
+    /**
+     * One plain string for rdf:value and rdf:direction, at most one for
+     * rdf:language, and nothing else.
+     *
+     * @param NodeShape $node
+     */
+    private function isPlainCompoundLiteral(array $node): bool
+    {
+        if ($node['types'] !== [] || !isset($node['props'][Vocabulary::RDF_VALUE])) {
+            return false;
+        }
+
+        foreach ($node['props'] as $property => $values) {
+            if (!in_array($property, [Vocabulary::RDF_VALUE, Vocabulary::RDF_LANGUAGE, Vocabulary::RDF_DIRECTION], strict: true)
+                || count($values) !== 1
+                || array_keys($values[0]->getArrayCopy()) !== [Keywords::VALUE]
+                || ($property === Vocabulary::RDF_DIRECTION && !in_array($values[0]->offsetGet(Keywords::VALUE), ['ltr', 'rtl'], strict: true))
+            ) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -359,12 +433,8 @@ final readonly class FromRdf
         } elseif ($datatype === Vocabulary::RDF_LANGSTRING) {
             $result[Keywords::LANGUAGE] = $term->language;
         } elseif ($datatype === Vocabulary::RDF_JSON) {
-            try {
-                /** @var JsonValue $converted */
-                $converted = json_decode($lexical, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
-            } catch (JsonException) {
-                throw new InvalidInputException(ErrorCode::InvalidJsonLiteral);
-            }
+            /** @var JsonValue $converted */
+            $converted = $this->decodeJsonLiteral($lexical);
 
             $type = Keywords::JSON;
         } elseif ($this->rdfDirection === RdfDirection::I18nDatatype && str_starts_with($datatype, Vocabulary::I18N)) {
@@ -375,6 +445,10 @@ final readonly class FromRdf
             }
 
             $result[Keywords::DIRECTION] = $parts[1] ?? '';
+
+            if ($this->safe && !in_array($result[Keywords::DIRECTION], ['ltr', 'rtl'], strict: true)) {
+                throw new DataLossException(sprintf('datatype "%s" names no base direction', $datatype));
+            }
         } elseif ($datatype !== Vocabulary::XSD_STRING) {
             $type = $datatype;
         }
@@ -385,12 +459,8 @@ final readonly class FromRdf
         }
 
         if ($this->useNativeTypes && $datatype === Vocabulary::RDF_JSON) {
-            try {
-                /** @var JsonValue $converted */
-                $converted = json_decode($lexical, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
-            } catch (JsonException) {
-                throw new InvalidInputException(ErrorCode::InvalidJsonLiteral);
-            }
+            /** @var JsonValue $converted */
+            $converted = $this->decodeJsonLiteral($lexical);
 
             $type = Keywords::JSON;
         }
@@ -402,6 +472,24 @@ final readonly class FromRdf
         }
 
         return $result;
+    }
+
+    /** @throws InvalidInputException|DataLossException */
+    private function decodeJsonLiteral(string $lexical): mixed
+    {
+        try {
+            if ($this->safe && Json::objectReadAsList(json_decode($lexical, associative: false, depth: 512, flags: JSON_THROW_ON_ERROR)) !== null) {
+                throw new DataLossException('an object in a JSON literal that PHP arrays cannot tell from a list');
+            }
+
+            return json_decode($lexical, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            if ($exception->getCode() === JSON_ERROR_INVALID_PROPERTY_NAME) {
+                throw new DataLossException(Json::UNREADABLE_KEY);
+            }
+
+            throw new InvalidInputException(ErrorCode::InvalidJsonLiteral);
+        }
     }
 
     private function fitsInteger(string $lexical): bool

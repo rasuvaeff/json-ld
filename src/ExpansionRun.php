@@ -8,6 +8,7 @@ use Rasuvaeff\JsonLd\Context\ActiveContext;
 use Rasuvaeff\JsonLd\Context\ContextProcessor;
 use Rasuvaeff\JsonLd\Context\Syntax;
 use Rasuvaeff\JsonLd\Context\TermDefinition;
+use Rasuvaeff\JsonLd\Exception\DataLossException;
 use Rasuvaeff\JsonLd\Exception\ErrorCode;
 use Rasuvaeff\JsonLd\Exception\InvalidInputException;
 
@@ -32,11 +33,18 @@ final class ExpansionRun
 
     private int $depth = 0;
 
+    /** @var list<string> where the element being expanded sits in the document */
+    private array $path = [];
+
+    /** Whether the next list is one this class put around a single value of an index map. */
+    private bool $wrapped = false;
+
     public function __construct(
         private readonly ContextProcessor $processor,
         private readonly ?string $baseUrl,
         private readonly int $maxDepth = ProcessingOptions::DEFAULT_MAX_DEPTH,
         private readonly bool $frameExpansion = false,
+        private readonly bool $safe = false,
     ) {}
 
     public static function strip(mixed $value): mixed
@@ -84,6 +92,8 @@ final class ExpansionRun
 
         if (!is_array($element)) {
             if ($activeProperty === null || $activeProperty === Keywords::GRAPH) {
+                $this->lose('a value that belongs to no node');
+
                 return null;
             }
 
@@ -103,8 +113,13 @@ final class ExpansionRun
             $result = [];
             $listContainer = $definition instanceof \Rasuvaeff\JsonLd\Context\TermDefinition && in_array(Keywords::LIST, $definition->container, strict: true);
 
+            $wrapped = $this->wrapped;
+            $this->wrapped = false;
+            $position = count($this->path);
+
             /** @var JsonValue $item */
-            foreach ($element as $item) {
+            foreach ($element as $index => $item) {
+                $this->moveTo($position, $wrapped ? null : strval($index));
                 /** @var JsonValue $expanded */
                 $expanded = $this->expand($context, $activeProperty, $item, $fromMap);
 
@@ -122,6 +137,8 @@ final class ExpansionRun
                     $result[] = $expanded;
                 }
             }
+
+            $this->moveTo($position);
 
             return $result;
         }
@@ -261,11 +278,17 @@ final class ExpansionRun
             }
 
             if (array_key_exists(Keywords::SET, $result)) {
+                if (array_key_exists(Keywords::INDEX, $result)) {
+                    $this->lose('the @index of a set');
+                }
+
                 return self::asList($result[Keywords::SET]);
             }
         }
 
         if (array_keys($result) === [Keywords::LANGUAGE]) {
+            $this->lose('an object with nothing but @language');
+
             return null;
         }
 
@@ -275,6 +298,10 @@ final class ExpansionRun
                 || array_key_exists(Keywords::LIST, $result)
                 || array_keys($result) === [Keywords::ID]
             ) {
+                if ($result !== []) {
+                    $this->lose(array_key_exists(Keywords::ID, $result) ? 'a node with nothing but @id' : 'a value that belongs to no node');
+                }
+
                 return null;
             }
         }
@@ -298,10 +325,12 @@ final class ExpansionRun
         ActiveContext $typeScoped,
     ): void {
         $nests = [];
+        $position = count($this->path);
 
         /** @var JsonValue $value */
         foreach ($element as $key => $value) {
             $key = strval($key);
+            $this->moveTo($position, $key);
 
             if ($key === Keywords::CONTEXT) {
                 continue;
@@ -322,6 +351,8 @@ final class ExpansionRun
             if ($expandedProperty === null
                 || (!str_contains($expandedProperty, ':') && !Keywords::isKeyword($expandedProperty))
             ) {
+                $this->lose(sprintf('"%s" does not expand to an IRI', $key));
+
                 continue;
             }
 
@@ -403,6 +434,8 @@ final class ExpansionRun
         }
 
         foreach ($nests as $nestKey) {
+            $this->moveTo($position, $nestKey);
+            $list = is_array($element[$nestKey]) && array_is_list($element[$nestKey]);
             $nestContext = $context;
             $nestDefinition = $context->term($nestKey);
 
@@ -416,7 +449,9 @@ final class ExpansionRun
             }
 
             /** @var JsonValue $nested */
-            foreach (self::asList($element[$nestKey]) as $nested) {
+            foreach (self::asList($element[$nestKey]) as $index => $nested) {
+                $this->moveTo($position + 1, $list ? strval($index) : null);
+
                 if (!$this->isMap($nested)) {
                     throw new InvalidInputException(ErrorCode::InvalidNestValue);
                 }
@@ -430,6 +465,8 @@ final class ExpansionRun
                 $this->expandEntries($nestContext, $activeProperty, $nested, $result, $inputType, $typeScoped);
             }
         }
+
+        $this->moveTo($position);
     }
 
     /**
@@ -457,7 +494,7 @@ final class ExpansionRun
                     throw new InvalidInputException(ErrorCode::InvalidIdValue);
                 }
 
-                $result[Keywords::ID] = $this->processor->expandIri($context, $value, documentRelative: true);
+                $result[Keywords::ID] = $this->expandReference($context, $value);
 
                 return;
 
@@ -564,6 +601,8 @@ final class ExpansionRun
 
             case Keywords::LIST:
                 if ($activeProperty === null || $activeProperty === Keywords::GRAPH) {
+                    $this->lose('a list that belongs to no node');
+
                     return;
                 }
 
@@ -619,6 +658,8 @@ final class ExpansionRun
                 return;
 
             default:
+                $this->lose(sprintf('%s has no meaning here', $keyword));
+
                 return;
         }
     }
@@ -775,10 +816,12 @@ final class ExpansionRun
     ): array {
         $result = [];
         $indexKey = $definition->index ?? Keywords::INDEX;
+        $position = count($this->path);
 
         /** @var JsonValue $indexValue */
         foreach ($value as $index => $indexValue) {
             $index = strval($index);
+            $this->moveTo($position, $index);
             $mapContext = $context;
 
             if (in_array(Keywords::TYPE, $container, strict: true)) {
@@ -795,10 +838,13 @@ final class ExpansionRun
             }
 
             $expandedIndex = $this->processor->expandIri($mapContext, $index, vocab: true);
+            $this->wrapped = !is_array($indexValue) || !array_is_list($indexValue);
             $items = self::asList($this->expand($mapContext, $key, self::asList($indexValue), fromMap: true));
 
             /** @var JsonValue $item */
             foreach ($items as $item) {
+                $this->assertKeyRepeated($mapContext, $container, $indexKey, $index, $expandedIndex, $item);
+
                 if (!$this->isMap($item)) {
                     $result[] = $item;
 
@@ -817,6 +863,8 @@ final class ExpansionRun
 
                     if ($expandedKey !== null) {
                         $item[$expandedKey] = [$reexpanded, ...self::asList($item[$expandedKey] ?? [])];
+                    } else {
+                        $this->lose(sprintf('"%s" does not expand to an IRI', $indexKey));
                     }
 
                     if ($this->isValueObject($item)) {
@@ -831,14 +879,20 @@ final class ExpansionRun
                     && !array_key_exists(Keywords::ID, $item)
                     && $expandedIndex !== Keywords::NONE
                 ) {
-                    $item[Keywords::ID] = $this->processor->expandIri($mapContext, $index, documentRelative: true);
+                    $item[Keywords::ID] = $this->expandReference($mapContext, $index);
                 } elseif (in_array(Keywords::TYPE, $container, strict: true) && $expandedIndex !== Keywords::NONE) {
+                    if ($expandedIndex === null) {
+                        $this->lose(sprintf('"%s" does not expand to an IRI', $index));
+                    }
+
                     $item[Keywords::TYPE] = [$expandedIndex, ...self::asList($item[Keywords::TYPE] ?? [])];
                 }
 
                 $result[] = $item === [] ? [self::EMPTY => true] : $item;
             }
         }
+
+        $this->moveTo($position);
 
         return $result;
     }
@@ -854,11 +908,11 @@ final class ExpansionRun
         $type = $definition?->type;
 
         if ($type === Keywords::ID && is_string($value)) {
-            return [Keywords::ID => $this->processor->expandIri($context, $value, documentRelative: true)];
+            return [Keywords::ID => $this->expandReference($context, $value)];
         }
 
         if ($type === Keywords::VOCAB && is_string($value)) {
-            return [Keywords::ID => $this->processor->expandIri($context, $value, vocab: true, documentRelative: true)];
+            return [Keywords::ID => $this->expandReference($context, $value, vocab: true)];
         }
 
         $result = [Keywords::VALUE => $value];
@@ -879,6 +933,64 @@ final class ExpansionRun
         }
 
         return $result;
+    }
+
+    /** The IRI of a node; null, which names nothing, for a string that looks like a keyword. */
+    private function expandReference(ActiveContext $context, string $value, bool $vocab = false): ?string
+    {
+        $iri = $this->processor->expandIri($context, $value, vocab: $vocab, documentRelative: true);
+
+        if ($iri === null) {
+            $this->lose(sprintf('"%s" does not expand to an IRI', $value));
+        }
+
+        return $iri;
+    }
+
+    /**
+     * The key of an index or id map gives way to an `@index` or `@id` the
+     * item has itself; nothing is lost when both say the same.
+     *
+     * @param list<string> $container
+     */
+    private function assertKeyRepeated(ActiveContext $context, array $container, string $indexKey, string $index, ?string $expandedIndex, mixed $item): void
+    {
+        if (!$this->safe || !$this->isMap($item) || $expandedIndex === Keywords::NONE) {
+            return;
+        }
+
+        if (in_array(Keywords::INDEX, $container, strict: true)) {
+            $differs = $indexKey === Keywords::INDEX && ($item[Keywords::INDEX] ?? $index) !== $index;
+        } else {
+            $differs = in_array(Keywords::ID, $container, strict: true)
+                && array_key_exists(Keywords::ID, $item)
+                && $item[Keywords::ID] !== $this->expandReference($context, $index);
+        }
+
+        if ($differs) {
+            $this->lose(sprintf('the map key "%s", because the item names itself differently', $index));
+        }
+    }
+
+    /** Leaves `$position` segments of the path and steps into the next one. */
+    private function moveTo(int $position, ?string $segment = null): void
+    {
+        array_splice($this->path, $position);
+
+        if ($segment !== null) {
+            $this->path[] = $segment;
+        }
+    }
+
+    /** @throws DataLossException in safe mode; otherwise the caller drops the data, as the algorithm says */
+    private function lose(string $reason): void
+    {
+        if ($this->safe) {
+            throw new DataLossException(
+                $reason,
+                implode('', array_map(static fn(string $segment): string => '/' . Json::escapePointer($segment), $this->path)),
+            );
+        }
     }
 
     private function keywordOf(ActiveContext $context, string $key): ?string

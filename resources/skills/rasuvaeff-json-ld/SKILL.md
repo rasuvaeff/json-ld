@@ -65,6 +65,11 @@ JSON-LD; emitting schema.org markup is rasuvaeff/yii3-seo's job.
    object and an empty array are the same value; an empty object inside a
    `@json` literal serializes as `[]`.
 
+7. **Sign or hash only in safe mode.** By default undefined terms, values
+   outside nodes and relative IRIs are dropped silently. Pass
+   `ProcessingOptions(safe: true)` and the document as a JSON string; a loss
+   is a `DataLossException` with a JSON `pointer`.
+
 ## Canonical usage
 
 ```php
@@ -121,7 +126,7 @@ $loader = new MapContextLoader([
 - `ProcessingOptions::$base` redirects relative IRI resolution; relative context
   references resolve against `documentUrl` (or `base` when it is absent).
 - Relative IRIs are dropped from RDF output (`toRdf`), as the algorithm
-  requires; blank node labels in `toRdf`/`flatten`/`document` are generated and
+  requires (an error with `safe: true`); blank node labels in `toRdf`/`flatten`/`document` are generated and
   not stable across inputs — compare datasets with `Dataset::equals()`, not by text.
 - `fromRdf` throws `invalid JSON literal` for an `rdf:JSON` literal that is
   not JSON.

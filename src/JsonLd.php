@@ -113,11 +113,14 @@ final class JsonLd
         bool $produceGeneralizedRdf = false,
         ?RdfDirection $rdfDirection = null,
     ): Dataset {
-        return (new ToRdf(produceGeneralizedRdf: $produceGeneralizedRdf, rdfDirection: $rdfDirection))->toRdf($input, $options);
+        return (new ToRdf(produceGeneralizedRdf: $produceGeneralizedRdf, rdfDirection: $rdfDirection, safe: $options->safe ?? false))->toRdf($input, $options);
     }
 
     /**
      * Converts an RDF dataset into an expanded JSON-LD document.
+     *
+     * @param bool $safe data JSON-LD in PHP arrays cannot hold is a {@see Exception\DataLossException}, see
+     *                   {@see ProcessingOptions::$safe}
      *
      * @return list<mixed>
      */
@@ -126,8 +129,9 @@ final class JsonLd
         bool $useNativeTypes = false,
         bool $useRdfType = false,
         ?RdfDirection $rdfDirection = null,
+        bool $safe = false,
     ): array {
-        return (new FromRdf(useNativeTypes: $useNativeTypes, useRdfType: $useRdfType, rdfDirection: $rdfDirection))->fromRdf($dataset);
+        return (new FromRdf(useNativeTypes: $useNativeTypes, useRdfType: $useRdfType, rdfDirection: $rdfDirection, safe: $safe))->fromRdf($dataset);
     }
 
     public static function serializeNQuads(Dataset $dataset): string

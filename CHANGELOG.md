@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.3.0 — 2026-12-31
+
+- **Added:** safe mode, `ProcessingOptions(safe: true)` and `JsonLd::fromRdf(…, safe: true)`: data the
+  algorithms leave out silently (an undefined term, a value outside a node, a name that is no
+  absolute IRI in RDF, a base direction without `rdfDirection`, an object PHP arrays cannot tell
+  from a list) is a `DataLossException` with the code `data loss` and, for expansion, a JSON
+  Pointer to the place. Off by default; results without it do not change.
+
 ## 1.2.0 — 2026-12-20
 
 - **Added:** JSON-LD 1.1 framing, `JsonLd::frame($input, $frame, $options, $frameOptions)`: frame

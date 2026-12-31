@@ -6,6 +6,7 @@ namespace Rasuvaeff\JsonLd\Rdf;
 
 use Rasuvaeff\JsonLd\Context\Syntax;
 use Rasuvaeff\JsonLd\DocumentExpansion;
+use Rasuvaeff\JsonLd\Exception\DataLossException;
 use Rasuvaeff\JsonLd\Keywords;
 use Rasuvaeff\JsonLd\NodeMap;
 use Rasuvaeff\JsonLd\ProcessingOptions;
@@ -27,10 +28,12 @@ final readonly class ToRdf
 {
     /**
      * @param RdfDirection|null $rdfDirection null drops the base direction
+     * @param bool $safe what would be skipped is a {@see DataLossException}
      */
     public function __construct(
         private bool $produceGeneralizedRdf = false,
         private ?RdfDirection $rdfDirection = null,
+        private bool $safe = false,
     ) {}
 
     /**
@@ -52,6 +55,10 @@ final readonly class ToRdf
             } elseif ($this->wellFormed($name)) {
                 $graphTerm = $this->node($name);
             } else {
+                if (array_filter($graph, self::says(...)) !== []) {
+                    $this->lose(sprintf('graph "%s" is not named by an absolute IRI', $name));
+                }
+
                 continue;
             }
 
@@ -61,6 +68,10 @@ final readonly class ToRdf
                 $subject = strval($subject);
 
                 if (!$this->wellFormed($subject)) {
+                    if (self::says($node)) {
+                        $this->lose(sprintf('node "%s" is not named by an absolute IRI', $subject));
+                    }
+
                     continue;
                 }
 
@@ -70,11 +81,10 @@ final readonly class ToRdf
 
                 foreach ($properties as $property) {
                     /** @var JsonValue $values */
-                    /** @var JsonValue $values */
                     $values = $node[$property];
                     $values = is_array($values) ? $values : [];
 
-                    if ($property === Keywords::ID) {
+                    if ($property === Keywords::ID || $property === Keywords::INDEX) {
                         continue;
                     }
 
@@ -83,6 +93,8 @@ final readonly class ToRdf
                         foreach ($values as $type) {
                             if (is_string($type) && $this->wellFormed($type)) {
                                 $quads[] = new Quad($subjectTerm, new Iri(Vocabulary::RDF_TYPE), $this->node($type), $graphTerm);
+                            } else {
+                                $this->lose(sprintf('type "%s" of "%s" is not an absolute IRI', is_string($type) ? $type : '', $subject));
                             }
                         }
 
@@ -90,14 +102,24 @@ final readonly class ToRdf
                     }
 
                     if (Keywords::isKeyword($property) || str_starts_with($property, '@')) {
+                        $this->lose(sprintf('%s of "%s" has no RDF form', $property, $subject));
+
+                        continue;
+                    }
+
+                    if ($values === []) {
                         continue;
                     }
 
                     if (Syntax::isBlankNode($property) && !$this->produceGeneralizedRdf) {
+                        $this->lose(sprintf('property "%s" of "%s" is a blank node, which only generalized RDF allows', $property, $subject));
+
                         continue;
                     }
 
                     if (!$this->wellFormed($property)) {
+                        $this->lose(sprintf('property "%s" of "%s" is not an absolute IRI', $property, $subject));
+
                         continue;
                     }
 
@@ -142,6 +164,8 @@ final readonly class ToRdf
         $id = $item[Keywords::ID] ?? null;
 
         if (!is_string($id) || !$this->wellFormed($id)) {
+            $this->lose(sprintf('reference "%s" is not an absolute IRI', is_string($id) ? $id : ''));
+
             return null;
         }
 
@@ -198,10 +222,14 @@ final readonly class ToRdf
         $language = $item[Keywords::LANGUAGE] ?? null;
 
         if ($datatype !== null && (!is_string($datatype) || ($datatype !== Keywords::JSON && !$this->wellFormed($datatype)))) {
+            $this->lose(sprintf('datatype "%s" is not an absolute IRI', is_string($datatype) ? $datatype : ''));
+
             return null;
         }
 
         if ($language !== null && (!is_string($language) || preg_match('~^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*\z~', $language) !== 1)) {
+            $this->lose(sprintf('language tag "%s" is not well-formed', is_string($language) ? $language : ''));
+
             return null;
         }
 
@@ -242,11 +270,35 @@ final readonly class ToRdf
             return $node;
         }
 
+        if ($direction !== null) {
+            $this->lose('a base direction needs the rdfDirection option');
+        }
+
         if ($language !== null) {
             return Literal::langString($lexical, $language);
         }
 
         return Literal::typed($lexical, $datatype ?? Vocabulary::XSD_STRING);
+    }
+
+    /**
+     * Whether a node carries statements; `@index` never becomes RDF.
+     *
+     * @param array<string, mixed> $node
+     */
+    private static function says(array $node): bool
+    {
+        unset($node[Keywords::ID], $node[Keywords::INDEX]);
+
+        return array_filter($node, static fn(mixed $values): bool => $values !== []) !== [];
+    }
+
+    /** @throws DataLossException in safe mode; otherwise the caller skips the data, as the algorithm says */
+    private function lose(string $reason): void
+    {
+        if ($this->safe) {
+            throw new DataLossException($reason);
+        }
     }
 
     private function wellFormed(string $id): bool
