@@ -65,6 +65,7 @@ final class SafeModeTest
         yield 'escaped key' => ['{"a~b/c": 1}', '"a~b/c" does not expand to an IRI', '/a~0b~1c'];
         yield 'nested properties' => ['{"@nest": {"a": 1}}', '"a" does not expand to an IRI', '/@nest/a'];
         yield 'list of nested properties' => ['{"@nest": [{"http://e/p": 1}, {"a": 1}]}', '"a" does not expand to an IRI', '/@nest/1/a'];
+        yield 'first of two nests' => ['{"@context": {"n": "@nest"}, "n": {"a": 1}, "@nest": {"http://e/p": 1}}', '"a" does not expand to an IRI', '/n/a'];
         yield 'id that looks like a keyword' => ['{"@id": "@foo", "http://e/p": 1}', '"@foo" does not expand to an IRI', '/@id'];
         yield 'reference that looks like a keyword' => ['{"@context": {"p": {"@id": "http://e/p", "@type": "@id"}}, "p": "@foo"}', '"@foo" does not expand to an IRI', '/p'];
         yield 'vocabulary reference that looks like a keyword' => ['{"@context": {"p": {"@id": "http://e/p", "@type": "@vocab"}}, "p": "@foo"}', '"@foo" does not expand to an IRI', '/p'];
@@ -80,6 +81,7 @@ final class SafeModeTest
         yield 'id map key' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@id"}}, "p": {"@foo": {"http://e/q": 1}}}', '"@foo" does not expand to an IRI', '/p/@foo'];
         yield 'id map key beside another id' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@id"}}, "p": {"http://e/a": {"@id": "http://e/b"}}}', 'the map key "http://e/a", because the item names itself differently', '/p/http:~1~1e~1a'];
         yield 'index map key beside another index' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@index"}}, "p": {"a": {"@value": 1, "@index": "b"}}}', 'the map key "a", because the item names itself differently', '/p/a'];
+        yield 'index property set to null' => ['{"@context": [{"i": "http://e/i", "p": {"@id": "http://e/p", "@container": "@index", "@index": "i"}}, {"i": null}], "p": {"a": {"@id": "http://e/a"}}}', '"i" does not expand to an IRI', '/p/a'];
         yield 'single value of an index map' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@index"}}, "p": {"a": {"b": 1}}}', '"b" does not expand to an IRI', '/p/a/b'];
         yield 'list in an index map' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@index"}}, "p": {"a": [1, {"b": 1}]}}', '"b" does not expand to an IRI', '/p/a/1/b'];
         yield 'after an index map' => ['{"@context": {"p": {"@id": "http://e/p", "@container": "@index"}}, "p": {"a": 1}, "b": 1}', '"b" does not expand to an IRI', '/b'];
@@ -137,6 +139,29 @@ final class SafeModeTest
         yield 'language tag' => ['{"@id": "http://e/a", "http://e/p": {"@value": "x", "@language": "a b"}}', 'language tag "a b" is not well-formed'];
         yield 'direction' => ['{"@id": "http://e/a", "http://e/p": {"@value": "x", "@direction": "rtl"}}', 'a base direction needs the rdfDirection option'];
         yield 'language of a node' => ['{"@id": "http://e/a", "@language": "en", "http://e/p": 1}', '@language of "http://e/a" has no RDF form'];
+    }
+
+    public function withoutTheOptionOnlyTheLossItselfIsSkipped(): void
+    {
+        $quads = JsonLd::toRdf('{"@id": "http://e/a", "@language": "en", "http://e/p": 1}')->quads;
+
+        Assert::same(count($quads), 1);
+    }
+
+    public function aGraphThatSaysNothingNeedsNoName(): void
+    {
+        $dataset = JsonLd::toRdf('{"@id": "g", "@graph": [{"@id": "http://e/a", "http://e/p": []}]}', new ProcessingOptions(safe: true));
+
+        Assert::same($dataset->quads, []);
+    }
+
+    public function theDeepestAllowedObjectIsChecked(): void
+    {
+        $document = '{"http://e/p": {"http://e/q": {}}}';
+        $loss = self::loss(static fn(): array => JsonLd::expand($document, new ProcessingOptions(maxDepth: 3, safe: true)));
+
+        Assert::same($loss?->pointer, '/http:~1~1e~1p/http:~1~1e~1q');
+        Assert::null(self::loss(static fn(): array => JsonLd::expand('{"http://e/p": {"http://e/q": 1}}', new ProcessingOptions(maxDepth: 2, safe: true))));
     }
 
     public function optionsOfTheRdfConversionLiftALoss(): void
