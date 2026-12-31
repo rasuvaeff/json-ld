@@ -47,6 +47,10 @@ final readonly class ProcessingOptions
      * @param int|null $maxBytes see {@see self::$maxBytes}
      * @param bool $compactArrays compaction replaces single-item arrays by their item, unless the term asks for `@set`/`@list`
      * @param bool $compactToRelative compaction writes document-relative IRIs relative to the base IRI
+     * @param bool $safe data the algorithms leave out silently (an undefined term, a value outside a node, an IRI
+     *                   that RDF cannot hold) is a {@see Exception\DataLossException}; turn it on before signing or
+     *                   hashing a document. `null` and an empty list say nothing and are not reported. `{}` is told from
+     *                   `[]` only in an inline JSON string: PHP arrays and loaded documents have lost the difference
      *
      * @throws InvalidArgumentException when a limit is out of range
      */
@@ -59,6 +63,7 @@ final readonly class ProcessingOptions
         ?int $maxBytes = null,
         public bool $compactArrays = true,
         public bool $compactToRelative = true,
+        public bool $safe = false,
     ) {
         if ($maxDepth < 1 || $maxDepth > self::MAX_DEPTH_LIMIT) {
             throw new InvalidArgumentException(

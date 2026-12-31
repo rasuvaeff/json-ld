@@ -90,12 +90,16 @@ make release-check
   the commit named in its `LICENSE.md`): `W3cRdfCanonTest` runs all 86 entries
   (evaluation, map, negative), nothing skipped. Keep it at 86/86.
 - **Error codes are the contract.** Every exception carries an `ErrorCode`; W3C
-  codes for JSON-LD failures, the four processor codes for the rest. New failure →
+  codes for JSON-LD failures, the five processor codes for the rest. New failure →
   pick an existing W3C code or add a processor case, never a bare message.
   `DocumentExpansion::run()` and `ContextProcessor::load()` wrap **every**
   `Throwable` from a loader in `DocumentLoadingException`; keep it that way. The one
   place it is re-wrapped is scoped-context validation (W3C Create Term Definition:
   any error → `invalid scoped context`), tested in `LoaderFailureTest`.
+- **Safe mode reports every place where data is dropped.** A new `return null`/`continue` in
+  `ExpansionRun`, `ToRdf` or `FromRdf` that leaves data out needs a `lose()` call and a case in
+  `SafeModeTest`. Never report `null` or an empty list. A document that passes must give exactly
+  the result of the default mode: the option refuses, it does not repair.
 - **Canonicalization work limit.** `Canonicalizer::DEFAULT_WORK_FACTOR` (4) is
   calibrated: W3C test044–046 need 43 Hash N-Degree Quads runs for one of 12
   non-unique blank nodes (factor 3.6), the 10-node clique (test074) must fail fast,

@@ -90,4 +90,7 @@ enum ErrorCode: string
 
     /** RDF canonicalization exceeded its work limit (a poison graph). */
     case CanonicalizationLimitExceeded = 'canonicalization limit exceeded';
+
+    /** Data would be left out of the result while {@see \Rasuvaeff\JsonLd\ProcessingOptions::$safe} is on. */
+    case DataLoss = 'data loss';
 }

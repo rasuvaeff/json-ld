@@ -106,4 +106,41 @@ final class Json
     {
         return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
+
+    /**
+     * The JSON Pointer to the first object of an `associative: false` tree
+     * that `associative: true` turns into a list: an empty one, or one with
+     * the keys "0", "1", … in order.
+     */
+    public static function objectReadAsList(mixed $value, string $pointer = ''): ?string
+    {
+        if ($value instanceof \stdClass) {
+            $value = get_object_vars($value);
+
+            if (array_is_list($value)) {
+                return $pointer;
+            }
+        }
+
+        if (!is_array($value)) {
+            return null;
+        }
+
+        /** @var JsonValue $item */
+        foreach ($value as $key => $item) {
+            $found = self::objectReadAsList($item, $pointer . '/' . self::escapePointer(strval($key)));
+
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /** One reference token of a JSON Pointer, RFC 6901 section 3. */
+    public static function escapePointer(string $token): string
+    {
+        return str_replace(['~', '/'], ['~0', '~1'], $token);
+    }
 }
